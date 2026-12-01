@@ -120,6 +120,15 @@ export function LedgerHero({
   const max = Math.max(...known, 1);
   const hasData = known.some((value) => value > 0);
   const shape = hasData ? sparkShape(values, max) : null;
+  let peakDay: (typeof dated)[number] | null = null;
+  let peakVal = 0;
+  for (let i = 0; i < dated.length; i += 1) {
+    const v = values[i];
+    if (v != null && v > peakVal) {
+      peakVal = v;
+      peakDay = dated[i]!;
+    }
+  }
   const ghost =
     prevValues && prevValues.filter((value) => value != null).length >= 2
       ? sparkRuns(sparkPoints(prevValues, max))
@@ -178,6 +187,22 @@ export function LedgerHero({
         <span className="ledger-hero-meta">
           {previousLabel && <span className={`ledger-delta ${comparison.direction}`}>{comparison.text}</span>}
           <span>{dated.length} 天统计窗口</span>
+          {peakDay && (
+            onDrillDay ? (
+              <button
+                type="button"
+                className="ledger-peak-btn mono"
+                title={`点击查看峰值日 ${peakDay.date} 的会话`}
+                onClick={() => onDrillDay(peakDay!.date)}
+              >
+                峰值 {peakDay.date.slice(5)} · {formatDayReading(peakDay, unit)}
+              </button>
+            ) : (
+              <span className="mono">
+                峰值 {peakDay.date.slice(5)} · {formatDayReading(peakDay, unit)}
+              </span>
+            )
+          )}
         </span>
       </div>
       {shape ? (

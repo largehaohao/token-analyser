@@ -34,6 +34,7 @@ import {
 } from "./hardware-power";
 import { getPowerFeed, getRuntimeConfig } from "./api";
 import { ChartTooltip } from "./ChartTooltip";
+import { downloadCsv } from "./csv";
 import { easeOutCubic, lerp, sameGapPattern, useAnimatedNumber } from "./motion";
 import { Button, Notice, Panel, SegmentedControl, srTable } from "./ui";
 import { LegacyBadge as Badge } from "@/components/ui/legacy-badge";
@@ -63,6 +64,30 @@ const PLOT_H = 208;
 const COL_W = 24;
 /** 瞬时功率短窗步长：与所选统计范围无关，始终以 now 为终点。 */
 const INSTANT_STEP_MS = 30_000;
+const POWER_PRICE_KEY = "token-analyser:power-price";
+const POWER_RANGE_KEY = "token-analyser:power-range";
+
+function readPowerPricePref(): string {
+  try {
+    const raw = window.localStorage.getItem(POWER_PRICE_KEY);
+    if (raw && raw.trim() !== "") return raw;
+  } catch {
+    // Ignore storage errors.
+  }
+  return String(DEFAULT_PRICE_CNY_PER_KWH);
+}
+
+function readPowerRangePref(): RangeMode {
+  try {
+    const raw = window.localStorage.getItem(POWER_RANGE_KEY);
+    if (raw && POWER_RANGES.some((item) => item.id === raw)) {
+      return { kind: "quick", id: raw as PowerQuickRangeId };
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return { kind: "quick", id: DEFAULT_POWER_RANGE_ID };
+}
 
 function seriesPoints(samples: PowerSample[], key: "cpu" | "gpu" | "machine"): SeriesPoint[] {
   return samples.map((s) => ({ t: s.t, v: s[key] }));
@@ -105,29 +130,6 @@ function lineD(
   return d.trim();
 }
 
-/** Closed-to-baseline area under the machine curve; gaps stay gaps. */
-function areaD(
-  ys: (number | null)[],
-  x: (i: number) => number,
-  y: (w: number) => number,
-  baseline: number,
-): string {
-  let d = "";
-  let segment: number[] = [];
-  const flush = () => {
-    if (segment.length === 0) return;
-    d += `M${x(segment[0]!).toFixed(1)} ${baseline.toFixed(1)} `;
-    for (const i of segment) d += `L${x(i).toFixed(1)} ${y(ys[i]!).toFixed(1)} `;
-    d += `L${x(segment[segment.length - 1]!).toFixed(1)} ${baseline.toFixed(1)} Z `;
-    segment = [];
-  };
-  ys.forEach((v, i) => {
-    if (v == null) flush();
-    else segment.push(i);
-  });
-  flush();
-  return d.trim();
-}
 
 /**
  * 当前瞬时功率拆分卡片：以 Crisp Sky 占比条与四格内嵌指标展示整机/GPU/CPU/其他功耗。
@@ -239,16 +241,13 @@ export function HardwarePowerPage({
   adapter?: PowerDataAdapter;
   onTopMeta?: (meta: { devicePill?: string; windowPill?: string; hostPill?: string; statusText?: string }) => void;
 }) {
-  const [mode, setMode] = useState<RangeMode>({
-    kind: "quick",
-    id: DEFAULT_POWER_RANGE_ID,
-  });
+  const [mode, setMode] = useState<RangeMode>(readPowerRangePref);
   const [startDraft, setStartDraft] = useState("");
   const [endDraft, setEndDraft] = useState("");
   const [rangeErrors, setRangeErrors] = useState<
     { field: "start" | "end"; message: string }[]
   >([]);
-  const [priceRaw, setPriceRaw] = useState(String(DEFAULT_PRICE_CNY_PER_KWH));
+  const [priceRaw, setPriceRaw] = useState(readPowerPricePref);
   const [tipIndex, setTipIndex] = useState<number | null>(null);
   const [tipPos, setTipPos] = useState({ left: 8, top: 8 });
   const chartScrollRef = useRef<HTMLDivElement>(null);
@@ -479,6 +478,11 @@ export function HardwarePowerPage({
     }
     setRangeErrors([]);
     setMode({ kind: "quick", id: next });
+    try {
+      window.localStorage.setItem(POWER_RANGE_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
   }
 
   function applyCustom(event: React.FormEvent) {
@@ -535,7 +539,6 @@ export function HardwarePowerPage({
   );
   const x = (i: number) => PLOT_LEFT + i * colWidth + colWidth / 2;
   const y = (w: number) => PLOT_TOP + PLOT_H - (PLOT_H * w) / yMax;
-  const baseline = PLOT_TOP + PLOT_H;
 
   function pathFor(key: SeriesKey): string {
     return lineD(buckets.map((b) => b[key]), x, y);
@@ -549,7 +552,6 @@ export function HardwarePowerPage({
     gpu: null,
     machine: null,
   });
-  const areaRef = useRef<SVGPathElement | null>(null);
   const drawnYsRef = useRef<YValues | null>(null);
   const morphFrame = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -562,7 +564,6 @@ export function HardwarePowerPage({
       for (const key of SERIES_KEYS) {
         lineRefs.current[key]?.setAttribute("d", lineD(ys[key], x, y));
       }
-      areaRef.current?.setAttribute("d", areaD(ys.machine, x, y, baseline));
     };
     const previous = drawnYsRef.current;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -820,7 +821,15 @@ export function HardwarePowerPage({
                   min="0.01"
                   inputMode="decimal"
                   value={priceRaw}
-                  onChange={(e) => setPriceRaw(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPriceRaw(next);
+                    try {
+                      window.localStorage.setItem(POWER_PRICE_KEY, next);
+                    } catch {
+                      // Ignore storage errors.
+                    }
+                  }}
                   aria-invalid={price.error != null}
                   aria-describedby={price.error ? "power-price-error" : undefined}
                 />
@@ -982,6 +991,7 @@ export function HardwarePowerPage({
                       key={b.t}
                       type="button"
                       className="power-col"
+                      data-power-col={i}
                       aria-label={bucketLabel(b)}
                       onMouseEnter={(e) => showTip(i, e.currentTarget)}
                       onMouseLeave={() => setTipIndex(null)}
@@ -989,7 +999,22 @@ export function HardwarePowerPage({
                       onBlur={() => setTipIndex(null)}
                       onClick={(e) => showTip(i, e.currentTarget)}
                       onKeyDown={(e) => {
-                        if (e.key === "Escape") setTipIndex(null);
+                        if (e.key === "Escape") {
+                          setTipIndex(null);
+                          return;
+                        }
+                        let next: number | null = null;
+                        if (e.key === "ArrowLeft") next = Math.max(0, i - 1);
+                        else if (e.key === "ArrowRight") next = Math.min(buckets.length - 1, i + 1);
+                        else if (e.key === "Home") next = 0;
+                        else if (e.key === "End") next = buckets.length - 1;
+                        if (next == null || next === i) return;
+                        e.preventDefault();
+                        const target = e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+                          `button[data-power-col="${next}"]`,
+                        );
+                        target?.focus();
+                        target?.scrollIntoView({ inline: "nearest", block: "nearest" });
                       }}
                     >
                       {tipIndex === i && (
@@ -1045,6 +1070,23 @@ export function HardwarePowerPage({
           <div>
             <h2 className="chart-title">区间统计明细（{rangeSub}）</h2>
           </div>
+          <button
+            type="button"
+            className="turn-export-btn"
+            title="导出区间用电明细为 CSV"
+            onClick={() => {
+              const header = ["device", "current_w", "energy_kwh", "cost_cny", "avg_w", "peak_w", "coverage"];
+              const rows = [
+                ["CPU", current.cpu ?? "", integrals.cpu.kwh ?? "", cost(integrals.cpu) ?? "", integrals.cpu.avgW ?? "", integrals.cpu.peakW ?? "", formatCoverage(integrals.cpu)],
+                ["GPU", current.gpu ?? "", integrals.gpu.kwh ?? "", cost(integrals.gpu) ?? "", integrals.gpu.avgW ?? "", integrals.gpu.peakW ?? "", formatCoverage(integrals.gpu)],
+                ["整机", current.machine ?? "", integrals.machine.kwh ?? "", cost(integrals.machine) ?? "", integrals.machine.avgW ?? "", integrals.machine.peakW ?? "", formatCoverage(integrals.machine)],
+                ["其他硬件", otherNow ?? "", integrals.other.kwh ?? "", cost(integrals.other) ?? "", integrals.other.avgW ?? "", "", formatCoverage(integrals.other)],
+              ];
+              downloadCsv(`power-${mode.kind === "quick" ? mode.id : "custom"}.csv`, header, rows);
+            }}
+          >
+            导出 CSV
+          </button>
         </div>
         <div className="power-table-scroll" tabIndex={0} role="region" aria-label="区间统计表，可左右滚动">
           <table className="mt power-mt">

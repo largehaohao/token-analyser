@@ -54,6 +54,29 @@ const MODES: Array<{ id: TrendMode; label: string }> = [
   { id: "moving", label: "7 日均" },
 ];
 
+const TREND_MODE_KEY = "token-analyser:trend-mode";
+const TREND_VIEW_KEY = "token-analyser:trend-view";
+
+function readTrendModePref(): TrendMode {
+  try {
+    const raw = window.localStorage.getItem(TREND_MODE_KEY);
+    if (raw === "daily" || raw === "cumulative" || raw === "moving") return raw;
+  } catch {
+    // Ignore storage errors.
+  }
+  return "daily";
+}
+
+function readTrendViewPref(): "bars" | "calendar" {
+  try {
+    const raw = window.localStorage.getItem(TREND_VIEW_KEY);
+    if (raw === "bars" || raw === "calendar") return raw;
+  } catch {
+    // Ignore storage errors.
+  }
+  return "bars";
+}
+
 /**
  * The daily ledger. Bar height is the selected metric; the darker segment is the
  * usage associated with ledger/parse anomalies. A striped base marks tokens that
@@ -76,8 +99,26 @@ export function TrendPanel({
     error,
     retry,
   } = useModelFilteredOverview(baseOverview, filterScope, fetchOverviewForModel);
-  const [mode, setMode] = useState<TrendMode>("daily");
-  const [chartView, setChartView] = useState<"bars" | "calendar">("bars");
+  const [mode, setMode] = useState<TrendMode>(readTrendModePref);
+  const [chartView, setChartView] = useState<"bars" | "calendar">(readTrendViewPref);
+
+  function handleModeChange(next: TrendMode) {
+    setMode(next);
+    try {
+      window.localStorage.setItem(TREND_MODE_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function handleChartViewChange(next: "bars" | "calendar") {
+    setChartView(next);
+    try {
+      window.localStorage.setItem(TREND_VIEW_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
   const [isNarrow, setIsNarrow] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 780px)").matches,
   );
@@ -158,7 +199,7 @@ export function TrendPanel({
                   type="button"
                   className="trend-mode"
                   aria-pressed={mode === item.id}
-                  onClick={() => setMode(item.id)}
+                  onClick={() => handleModeChange(item.id)}
                 >
                   {item.label}
                 </button>
@@ -171,7 +212,7 @@ export function TrendPanel({
                 type="button"
                 className="trend-mode"
                 aria-pressed={chartView === "bars"}
-                onClick={() => setChartView("bars")}
+                onClick={() => handleChartViewChange("bars")}
               >
                 柱状图
               </button>
@@ -179,7 +220,7 @@ export function TrendPanel({
                 type="button"
                 className="trend-mode"
                 aria-pressed={chartView === "calendar"}
-                onClick={() => setChartView("calendar")}
+                onClick={() => handleChartViewChange("calendar")}
               >
                 日历
               </button>
@@ -439,7 +480,7 @@ export function TrendPanel({
             )}
             {mode !== "daily" && (
               <span>
-                <i style={{ display: "inline-block", width: 14, height: 0, borderTop: "2px solid var(--chart-violet)", marginRight: 4, verticalAlign: "3px" }} />
+                <i style={{ display: "inline-block", width: 14, height: 0, borderTop: "2px solid var(--color-output)", marginRight: 4, verticalAlign: "3px" }} />
                 {mode === "cumulative"
                   ? `累计（0–${label(overlayMax)}）`
                   : "7 日均线"}

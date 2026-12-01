@@ -34,6 +34,8 @@ export function RateLimits({ raw }: { raw: unknown }) {
       {gauges.map((gauge) => {
         const width = Math.min(100, Math.max(0, gauge.usedPercent));
         const reset = gauge.resetsAt != null ? resetIso(gauge.resetsAt) : null;
+        const tone = level(gauge.usedPercent);
+        const title = gauge.group ? `${gauge.group} · ${gauge.label}` : gauge.label;
         return (
           <div
             key={gauge.id}
@@ -41,16 +43,21 @@ export function RateLimits({ raw }: { raw: unknown }) {
             data-testid={`rate-gauge-${gauge.id}`}
           >
             <div className="rate-gauge-head">
-              <span className="rate-gauge-label">
-                {gauge.group ? `${gauge.group} · ${gauge.label}` : gauge.label}
-              </span>
-              <span className="rate-gauge-pct">
+              <span className="rate-gauge-label">{title}</span>
+              <span className={`rate-gauge-pct mono is-${tone}`}>
                 {formatPercent(gauge.usedPercent)}
               </span>
             </div>
-            <div className="rate-gauge-track">
+            <div
+              className="rate-gauge-track"
+              role="meter"
+              aria-label={title}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(width)}
+            >
               <span
-                className={`rate-gauge-fill ${level(gauge.usedPercent)}`}
+                className={`rate-gauge-fill ${tone}`}
                 style={{ width: `${width}%` }}
               />
             </div>

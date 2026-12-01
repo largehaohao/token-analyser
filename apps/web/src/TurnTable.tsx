@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionSource, Turn } from "./api";
 import { LABEL_CHIP, treeAppearance } from "./buckets";
+import { downloadCsv } from "./csv";
 import {
   costValue,
   formatCost,
@@ -287,6 +288,7 @@ export function TurnTable({
     [turns, turnIds],
   );
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [turnQuery, setTurnQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("time");
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
   const [limit, setLimit] = useState(TURN_PAGE_SIZE);
@@ -307,12 +309,21 @@ export function TurnTable({
   );
 
   const filtered = useMemo(() => {
-    const subset =
+    const byFilter =
       quickFilter === "flagged"
         ? baseTurns.filter(isFlaggedTurn)
         : quickFilter === "tools"
           ? baseTurns.filter((t) => t.tools.length > 0)
           : baseTurns;
+    const q = turnQuery.trim().toLowerCase();
+    const subset = q
+      ? byFilter.filter((t) => {
+          if (t.prompt.toLowerCase().includes(q)) return true;
+          if (t.response?.toLowerCase().includes(q)) return true;
+          if (t.model?.toLowerCase().includes(q)) return true;
+          return t.tools.some((tool) => tool.name.toLowerCase().includes(q));
+        })
+      : byFilter;
     if (sortKey === "time" && sortDir === "desc") return subset;
     const dir = sortDir === "asc" ? 1 : -1;
     return [...subset].sort((a, b) => {
@@ -341,7 +352,43 @@ export function TurnTable({
       const bv = b.requestPerformance?.outputTokensPerSecond ?? -1;
       return (av - bv) * dir;
     });
-  }, [baseTurns, quickFilter, sortKey, sortDir, unit]);
+  }, [baseTurns, quickFilter, turnQuery, sortKey, sortDir, unit]);
+
+  function exportTurnsCsv() {
+    const header = [
+      "timestamp",
+      "model",
+      "bucket",
+      "tools",
+      "input_tokens",
+      "cached_tokens",
+      "output_tokens",
+      "credits",
+      "usd",
+      "ttft_ms",
+      "tok_per_s",
+      "prompt",
+    ];
+    const rows = filtered.map((t) => [
+      turnTimestamp(t),
+      t.model ?? "",
+      t.bucket ?? "",
+      t.tools.map((x) => x.name).join("; "),
+      t.cost.uncached_input + t.cost.cached_input,
+      t.cost.cached_input,
+      t.cost.output,
+      t.cost.credits ?? "",
+      t.cost.usd ?? "",
+      t.requestPerformance?.ttftMs ?? "",
+      t.requestPerformance?.outputTokensPerSecond ?? "",
+      t.prompt.replace(/\s+/g, " ").slice(0, 240),
+    ]);
+    downloadCsv(
+      `turns-${(scopeLabel || "session").replace(/[^\w\u4e00-\u9fa5-]+/g, "_")}.csv`,
+      header,
+      rows,
+    );
+  }
 
   function toggleSort(nextKey: SortKey) {
     if (sortKey === nextKey) {
@@ -361,6 +408,7 @@ export function TurnTable({
     setLimit(TURN_PAGE_SIZE);
     setExpandedId(null);
     setQuickFilter("all");
+    setTurnQuery("");
     seenTurnIdsRef.current.clear();
     initializedResetKeyRef.current = null;
     for (const timer of highlightTimersRef.current.values()) {
@@ -419,6 +467,7 @@ export function TurnTable({
   useEffect(() => {
     if (!highlightTurnId) return;
     setQuickFilter("all");
+    setTurnQuery("");
     setExpandedId(highlightTurnId);
     const reduceMotion =
       typeof window !== "undefined" &&
@@ -443,6 +492,36 @@ export function TurnTable({
           <TurnSparkline turns={filtered} />
         </div>
         <div className="turn-table-controls">
+          {baseTurns.length > 0 && (
+            <div className="turn-search-wrap">
+              <Icon name="search" />
+              <input
+                type="search"
+                className="turn-search-input"
+                value={turnQuery}
+                placeholder="筛选提示词或工具…"
+                aria-label="筛选本会话轮次"
+                onChange={(e) => setTurnQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    if (turnQuery) setTurnQuery("");
+                    else e.currentTarget.blur();
+                  }
+                }}
+              />
+              {turnQuery && (
+                <button
+                  type="button"
+                  className="turn-search-clear"
+                  aria-label="清除轮次筛选"
+                  onClick={() => setTurnQuery("")}
+                >
+                  <Icon name="close" />
+                </button>
+              )}
+            </div>
+          )}
           <div className="turn-filter-group" role="group" aria-label="轮次快捷筛选">
             <button
               type="button"
@@ -472,6 +551,16 @@ export function TurnTable({
             </button>
           </div>
           {filtered.length > 0 && (
+            <button
+              type="button"
+              className="turn-export-btn"
+              title="导出当前筛选后的轮次为 CSV"
+              onClick={exportTurnsCsv}
+            >
+              导出 CSV
+            </button>
+          )}
+          {filtered.length > 0 && (
             <div className="mix-legend">
               <span className="swatch uncached" /> 未缓存
               <span className="swatch cached" /> 缓存
@@ -482,8 +571,8 @@ export function TurnTable({
       </div>
       {filtered.length === 0 ? (
         <p className="empty-turns">
-          {quickFilter !== "all"
-            ? "当前筛选条件下没有轮次。"
+          {quickFilter !== "all" || turnQuery.trim() !== ""
+            ? "当前筛选条件下没有匹配的轮次。"
             : "该节点没有轮次。点选「本会话」查看全部。"}
         </p>
       ) : (
@@ -493,6 +582,12 @@ export function TurnTable({
             role="region"
             aria-label="轮次明细表，可横向滚动"
             tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && expandedId != null) {
+                event.preventDefault();
+                setExpandedId(null);
+              }
+            }}
           >
             <table className="turn-table">
               <caption className="visually-hidden">

@@ -303,12 +303,14 @@ export function SegmentedControl<T extends string>({
   options,
   onChange,
   className = "",
+  title,
 }: {
   label: string;
   value: T;
   options: readonly { id: T; label: string }[];
   onChange: (value: T) => void;
   className?: string;
+  title?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(
@@ -335,12 +337,38 @@ export function SegmentedControl<T extends string>({
     return () => observer.disconnect();
   }, [value, options]);
 
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (options.length < 2) return;
+    const currentIndex = options.findIndex((opt) => opt.id === value);
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % options.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = currentIndex < 0 ? options.length - 1 : (currentIndex - 1 + options.length) % options.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = options.length - 1;
+    }
+    if (nextIndex == null || nextIndex === currentIndex) return;
+    event.preventDefault();
+    const nextOption = options[nextIndex];
+    if (!nextOption) return;
+    onChange(nextOption.id);
+    requestAnimationFrame(() => {
+      const buttons = containerRef.current?.querySelectorAll<HTMLButtonElement>("button");
+      buttons?.[nextIndex]?.focus();
+    });
+  }
+
   return (
     <div
       ref={containerRef}
       className={`segmented-control ${className}`}
       role="group"
       aria-label={label}
+      title={title}
+      onKeyDown={handleKeyDown}
     >
       {thumb && (
         <span
@@ -445,10 +473,12 @@ export function SearchField({
   id,
   value,
   onChange,
+  onSubmit,
 }: {
   id: string;
   value: string;
   onChange: (query: string) => void;
+  onSubmit?: () => void;
 }) {
   const [draft, setDraft] = useState(value);
   const composing = useRef(false);
@@ -473,7 +503,10 @@ export function SearchField({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!composing.current) onChange(draft);
+        if (composing.current) return;
+        onChange(draft);
+        onSubmit?.();
+        inputRef.current?.blur();
       }}
     >
       <Label className="visually-hidden" htmlFor={id}>

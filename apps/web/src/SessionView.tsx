@@ -90,11 +90,11 @@ export function SessionView({
   const [highlightNonce, setHighlightNonce] = useState(0);
   const [contextExpanded, setContextExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<"perf" | "turns" | "tree">(readSessionTabPref);
-  const [copiedField, setCopiedField] = useState<"cwd" | "id" | null>(null);
+  const [copiedField, setCopiedField] = useState<"cwd" | "id" | "summary" | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const contextRef = useRef<HTMLDivElement>(null);
 
-  function flashCopied(field: "cwd" | "id") {
+  function flashCopied(field: "cwd" | "id" | "summary") {
     setCopiedField(field);
     if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => {
@@ -213,7 +213,24 @@ export function SessionView({
     setHighlightTurnId(target.turnId);
     setHighlightNonce((n) => n + 1);
     onSelectNode(target.nodeId);
-    setActiveTab("turns");
+    handleTabChange("turns");
+  }
+
+  function copySessionSummary() {
+    const lines = [
+      `会话：${snapshot.nickname ?? snapshot.id}`,
+      `来源 / 模型：${sourceLabel(snapshot.source)} · ${snapshot.model ?? "未知模型"}`,
+      `总用量：${formatCostTokens(snapshot.cost)} tokens${unit !== "tokens" ? ` (${formatCost(snapshot.cost, unit)} ${formatUnitSuffix(unit)})` : ""}`,
+      `输入 / 输出：${inputDisplay} / ${outputDisplay} · 缓存命中 ${hit == null ? "—" : formatPercent(100 * hit)}`,
+      `疑似可优化：${unitWaste}（${turns.length} 轮）`,
+      `性能：TTFT ${formatPerformanceNumber(resolvedPerf.avgTtftMs == null ? null : resolvedPerf.avgTtftMs / 1000)} s · ${formatPerformanceNumber(resolvedPerf.outputTokensPerSecond)} tok/s`,
+      ...(snapshot.cwd ? [`目录：${snapshot.cwd}`] : []),
+      `ID：${snapshot.id}`,
+    ];
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(lines.join("\n")).catch(() => {});
+    }
+    flashCopied("summary");
   }
 
   return (
@@ -285,20 +302,31 @@ export function SessionView({
               )}
             </div>
           </div>
-          <button
-            type="button"
-            className={`btn btn-sm session-reference${copiedField === "id" ? " is-copied" : ""}`}
-            title={copiedField === "id" ? "已复制会话 ID" : snapshot.id}
-            onClick={() => {
-              if (navigator.clipboard?.writeText) {
-                void navigator.clipboard.writeText(snapshot.id).catch(() => {});
-              }
-              flashCopied("id");
-            }}
-          >
-            <Icon name={copiedField === "id" ? "check" : "copy"} />
-            <span className="mono od-truncate">{copiedField === "id" ? "已复制 ID" : snapshot.id}</span>
-          </button>
+          <div className="detail-hero-actions">
+            <button
+              type="button"
+              className={`btn btn-sm session-summary-btn${copiedField === "summary" ? " is-copied" : ""}`}
+              title="复制当前会话用量与性能摘要"
+              onClick={copySessionSummary}
+            >
+              <Icon name={copiedField === "summary" ? "check" : "copy"} />
+              <span>{copiedField === "summary" ? "已复制摘要" : "复制摘要"}</span>
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm session-reference${copiedField === "id" ? " is-copied" : ""}`}
+              title={copiedField === "id" ? "已复制会话 ID" : snapshot.id}
+              onClick={() => {
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(snapshot.id).catch(() => {});
+                }
+                flashCopied("id");
+              }}
+            >
+              <Icon name={copiedField === "id" ? "check" : "copy"} />
+              <span className="mono od-truncate">{copiedField === "id" ? "已复制 ID" : snapshot.id}</span>
+            </button>
+          </div>
         </div>
 
         {snapshot.cost.unmeasured ? (
@@ -448,7 +476,7 @@ export function SessionView({
                 <button
                   type="button"
                   className="session-tab-filter-action"
-                  onClick={() => setActiveTab("turns")}
+                  onClick={() => handleTabChange("turns")}
                 >
                   查看轮次详情
                 </button>
@@ -508,7 +536,7 @@ export function SessionView({
               <button
                 type="button"
                 className="btn btn-sm session-tree-jump"
-                onClick={() => setActiveTab("turns")}
+                onClick={() => handleTabChange("turns")}
               >
                 查看轮次详情
                 <Icon name="arrow" />

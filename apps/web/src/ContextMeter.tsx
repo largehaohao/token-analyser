@@ -18,11 +18,17 @@ export function ContextMeter({ measurement }: Props) {
       ? `${formatExactTokens(usedTokens)}${limitTokens != null ? ` / ${formatExactTokens(limitTokens)}` : ""}`
       : "—";
   const top = [...categories].sort((a, b) => b.tokens - a.tokens).slice(0, 4);
+  const meterTone =
+    share != null && share >= 85
+      ? "is-danger"
+      : share != null && share >= 65
+        ? "is-warn"
+        : "";
   return (
     <Panel role="region" className="context-meter chart-card" aria-label="来源记录的上下文占用">
       <div className="chart-head">
         <h3 className="chart-title">上下文占用（来源记录）</h3>
-        <span className="context-meter-value" data-testid="context-meter-value">
+        <span className={`context-meter-value mono${meterTone ? ` ${meterTone}` : ""}`} data-testid="context-meter-value">
           {label}
           {share != null ? ` · ${formatPercent(share)}` : ""}
         </span>
@@ -31,7 +37,7 @@ export function ContextMeter({ measurement }: Props) {
         Cursor 记录的上下文计量，非账单 Token 用量；来源未记录请求级 Token 与耗时。
       </p>
       <div
-        className="context-meter-bar"
+        className={`context-meter-bar${meterTone ? ` ${meterTone}` : ""}`}
         role="meter"
         aria-label="上下文占用比例"
         aria-valuemin={0}

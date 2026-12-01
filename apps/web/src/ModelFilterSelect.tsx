@@ -24,9 +24,10 @@ export function ModelFilterSelect({
   id,
 }: Props) {
   const options = modelOptions(models);
+  const filtered = value !== ALL_MODELS;
   return (
-    <label className="model-filter" htmlFor={id}>
-      <span className="model-filter-label">模型选择</span>
+    <label className={`model-filter${filtered ? " is-filtered" : ""}`} htmlFor={id}>
+      <span className="visually-hidden">模型选择</span>
       <NativeSelect
         id={id}
         data-testid={id}

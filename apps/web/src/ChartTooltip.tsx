@@ -41,12 +41,16 @@ export function useChartTooltip(hideDelay = 150) {
     const target = anchorRef.current;
     if (!target) return;
     const rect = target.getBoundingClientRect();
+    const preferBelow = rect.bottom + 140 <= window.innerHeight;
+    const top = preferBelow
+      ? Math.max(8, rect.bottom + 6)
+      : Math.max(8, rect.top - 120);
     setPosition({
       left: Math.max(
         8,
         Math.min(rect.left + rect.width / 2 - 100, window.innerWidth - 208),
       ),
-      top: Math.max(8, Math.min(rect.top + 8, window.innerHeight - 180)),
+      top: Math.min(top, window.innerHeight - 120),
     });
   }, []);
 

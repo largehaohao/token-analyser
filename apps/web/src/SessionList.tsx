@@ -389,7 +389,14 @@ export function SessionList({
       <div className="sessions-tools">
         <div className="sessions-search-row">
           {totalCount > 0 && (
-            <SearchField id="session-search" value={query} onChange={setQuery} />
+            <SearchField
+              id="session-search"
+              value={query}
+              onChange={setQuery}
+              onSubmit={() => {
+                if (filtered[0]) onSelect(filtered[0].id);
+              }}
+            />
           )}
           <Button
             className="session-import-btn"
@@ -795,6 +802,24 @@ export function SessionList({
             <Icon name="copy" />
             <span>拷贝会话 ID</span>
           </button>
+          {contextMenu.session.cwd && (
+            <button
+              type="button"
+              role="menuitem"
+              className="session-context-item"
+              onClick={() => {
+                const target = contextMenu.session;
+                setContextMenu(null);
+                if (!target.cwd) return;
+                void copyText(target.cwd).then((copied) => {
+                  onNotify?.(copied ? `已拷贝项目路径：${target.cwd}` : `拷贝失败，请手动复制：${target.cwd}`);
+                });
+              }}
+            >
+              <Icon name="folder" />
+              <span>拷贝项目路径</span>
+            </button>
+          )}
           <div className="session-context-menu-sep" role="separator" />
           <button
             type="button"

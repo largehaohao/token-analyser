@@ -30,6 +30,7 @@ export function PriceSheet({
   const [query, setQuery] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [ignoring, setIgnoring] = useState<string | null>(null);
+  const [copiedModel, setCopiedModel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -193,7 +194,25 @@ export function PriceSheet({
                         {ignoring === `ignore:${group.id}:${row.id}` ? "…" : "忽略"}
                       </button>
                     </td>
-                    <th scope="row">{row.id}</th>
+                    <th scope="row">
+                      <button
+                        type="button"
+                        className={`price-sheet-model-btn mono${copiedModel === row.id ? " is-copied" : ""}`}
+                        title={copiedModel === row.id ? "已复制模型名" : `点击复制 ${row.id}`}
+                        onClick={() => {
+                          if (navigator.clipboard?.writeText) {
+                            void navigator.clipboard.writeText(row.id).catch(() => {});
+                          }
+                          setCopiedModel(row.id);
+                          window.setTimeout(() => {
+                            setCopiedModel((current) => (current === row.id ? null : current));
+                          }, 1400);
+                        }}
+                      >
+                        <span>{row.id}</span>
+                        {copiedModel === row.id && <span className="price-sheet-copied-tag">已复制</span>}
+                      </button>
+                    </th>
                     <td>{formatRate(row.input)}</td>
                     <td>{formatRate(row.cached)}</td>
                     <td>{formatRate(row.output)}</td>

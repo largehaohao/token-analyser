@@ -15,6 +15,7 @@ export function UnitSwitcher() {
     <SegmentedControl
       className="metric-switch"
       label="显示单位"
+      title="切换显示单位 (U)"
       value={unit}
       options={UNITS}
       onChange={setUnit}

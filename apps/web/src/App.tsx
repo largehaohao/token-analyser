@@ -175,11 +175,13 @@ function AppShell() {
     goView: (next: View, tab?: HardwareTab) => void;
     toggleSidebar: () => void;
     toggleTheme: () => void;
+    cycleUnit: () => void;
     refreshAll: () => void;
   }>({
     goView: () => {},
     toggleSidebar: () => {},
     toggleTheme: () => {},
+    cycleUnit: () => {},
     refreshAll: () => {},
   });
   const importInFlight = useRef(false);
@@ -395,6 +397,16 @@ function AppShell() {
       } else if (e.key.toLowerCase() === "t") {
         e.preventDefault();
         actions.toggleTheme();
+      } else if (e.key.toLowerCase() === "u") {
+        if (viewRef.current !== "hardware") {
+          e.preventDefault();
+          actions.cycleUnit();
+        }
+      } else if (e.key.toLowerCase() === "p") {
+        if (viewRef.current === "overview") {
+          e.preventDefault();
+          setPriceSheetOpen((open) => !open);
+        }
       } else if (e.key.toLowerCase() === "r") {
         e.preventDefault();
         actions.refreshAll();
@@ -1169,6 +1181,11 @@ function AppShell() {
     },
     toggleSidebar,
     toggleTheme,
+    cycleUnit: () => {
+      setUnit((current) =>
+        current === "tokens" ? "credits" : current === "credits" ? "usd" : "tokens",
+      );
+    },
     refreshAll,
   };
 
@@ -1235,7 +1252,7 @@ function AppShell() {
               type="button"
               className="sidebar-collapse-btn"
               aria-label="收起侧边栏"
-              title="收起侧边栏"
+              title="收起侧边栏 ([)"
               aria-expanded={!sidebarCollapsed}
               onClick={toggleSidebar}
             >
@@ -1248,6 +1265,7 @@ function AppShell() {
             <a
               href="#sessions"
               aria-label="会话明细"
+              title="会话明细 (1)"
               className={`nav-item${view === "sessions" ? " is-active" : ""}`}
               aria-current={view === "sessions" ? "page" : undefined}
               onClick={(event) => navigate(event, "sessions")}
@@ -1258,6 +1276,7 @@ function AppShell() {
             </a>
             <a
               href="#overview"
+              title="成本总览 (2)"
               className={`nav-item${view === "overview" ? " is-active" : ""}`}
               aria-current={view === "overview" ? "page" : undefined}
               onClick={(event) => navigate(event, "overview")}
@@ -1269,6 +1288,7 @@ function AppShell() {
             <div className="nav-group-label">硬件监控</div>
             <a
               href="#hardware/temps"
+              title="温度监控 (3)"
               className={`nav-item${view === "hardware" && hardwareTab === "temps" ? " is-active" : ""}`}
               aria-current={view === "hardware" && hardwareTab === "temps" ? "page" : undefined}
               onClick={(event) => navigate(event, "hardware", "temps")}
@@ -1278,6 +1298,7 @@ function AppShell() {
             </a>
             <a
               href="#hardware/power"
+              title="用电监控 (4)"
               className={`nav-item${view === "hardware" && hardwareTab === "power" ? " is-active" : ""}`}
               aria-current={view === "hardware" && hardwareTab === "power" ? "page" : undefined}
               onClick={(event) => navigate(event, "hardware", "power")}
@@ -1297,7 +1318,7 @@ function AppShell() {
                 type="button"
                 className="theme-toggle theme-toggle-btn"
                 aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
-                title={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+                title={theme === "dark" ? "切换到浅色主题 (T)" : "切换到深色主题 (T)"}
                 onClick={toggleTheme}
               >
                 <Icon name={theme === "dark" ? "sun" : "moon"} className={theme === "dark" ? "is-sun" : ""} />
@@ -1358,7 +1379,7 @@ function AppShell() {
                     type="button"
                     className="btn btn-sm sidebar-expand-btn"
                     aria-label="展开侧边栏"
-                    title="展开侧边栏"
+                    title="展开侧边栏 ([)"
                     aria-expanded={!sidebarCollapsed}
                     onClick={toggleSidebar}
                   >
@@ -1443,6 +1464,7 @@ function AppShell() {
                     {view === "overview" && (
                       <Button
                         className="topbar-outline-btn"
+                        title="展开或收起模型价格表 (P)"
                         aria-expanded={priceSheetOpen}
                         aria-controls="price-sheet"
                         onClick={() => setPriceSheetOpen((open) => !open)}
@@ -1951,6 +1973,8 @@ function AppShell() {
               <div><dt><kbd>/</kbd> 或 <kbd>⌘K</kbd></dt><dd>聚焦会话搜索</dd></div>
               <div><dt><kbd>J</kbd> / <kbd>K</kbd></dt><dd>在会话列表中上下切换</dd></div>
               <div><dt><kbd>[</kbd></dt><dd>收起或展开侧边栏</dd></div>
+              <div><dt><kbd>U</kbd></dt><dd>切换计量单位（tokens / credits / USD）</dd></div>
+              <div><dt><kbd>P</kbd></dt><dd>在成本总览中展开 / 收起模型价格表</dd></div>
               <div><dt><kbd>R</kbd></dt><dd>刷新当前视图数据</dd></div>
               <div><dt><kbd>T</kbd></dt><dd>切换浅色 / 深色主题</dd></div>
               <div><dt><kbd>?</kbd></dt><dd>打开或关闭此快捷键说明</dd></div>
@@ -1968,7 +1992,16 @@ function AppShell() {
         </dialog>
 
         <div className="toast-region" aria-live="polite" aria-atomic="true">
-          {toastMessage && <div className="toast">{toastMessage}</div>}
+          {toastMessage && (
+            <button
+              type="button"
+              className="toast"
+              title="点击关闭提示"
+              onClick={() => setToastMessage(null)}
+            >
+              {toastMessage}
+            </button>
+          )}
         </div>
       </div>
     </UnitProvider>

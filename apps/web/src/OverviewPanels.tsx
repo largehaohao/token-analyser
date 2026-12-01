@@ -1,9 +1,11 @@
 import { useState } from "react";
 import type { Cost, Overview, OverviewRateLimits } from "./api";
 import { SLICE_META, type SliceKey } from "./buckets";
+import { downloadCsv } from "./csv";
 import {
   allocatePercents,
   cacheHitRatio,
+  costValue,
   formatCompactTokens,
   formatCostTokens,
   formatCost,
@@ -72,26 +74,8 @@ export function CompositionPanel({
   const hit = cacheHitRatio(cost);
   const identity = tokenIdentity(cost);
   const rows = [
-    {
-      key: "input",
-      label: "输入 Token",
-      value: input,
-      fill: "var(--color-input)",
-      sub: `已缓存 ${formatCompactTokens(cost.cached_input)}${
-        hit == null ? "" : `（${formatPercent(100 * hit)}）`
-      }`,
-      subWidth: input > 0 ? (100 * cost.cached_input) / input : 0,
-      subFill: "var(--color-cache)",
-    },
-    {
-      key: "output",
-      label: "输出 Token",
-      value: cost.output,
-      fill: "var(--color-output)",
-      sub: "生成与思考输出",
-      subWidth: 0,
-      subFill: "transparent",
-    },
+    { key: "input", label: "输入 Token", value: input },
+    { key: "output", label: "输出 Token", value: cost.output },
   ];
 
   const parts = [
@@ -273,10 +257,16 @@ export function BehaviorRankPanel({
           <div className="rank-list">
             {rows.map((row, index) => (
               <div
-                className={`rank-row${row.key === "reread" ? " is-reread" : ""}${focusedSlice === row.key ? " focused" : ""}`}
+                className={`rank-row${row.key === "reread" ? " is-reread" : ""}${focusedSlice === row.key ? " focused" : ""}${row.key !== "unattributed" ? " is-clickable" : ""}`}
                 key={row.key}
                 onMouseEnter={() => onFocusSlice(row.key)}
                 onMouseLeave={() => onFocusSlice(null)}
+                onClick={(event) => {
+                  if (row.key === "unattributed") return;
+                  if ((event.target as HTMLElement).closest("button")) return;
+                  onFocusSlice(row.key);
+                  onInspectSlice(row.key);
+                }}
               >
                 <span className="rk">{index + 1}</span>
                 <span className="sw" style={{ background: row.color }} />
@@ -388,6 +378,8 @@ function rankRows(overview: Overview) {
     .sort((a, b) => b.raw - a.raw);
 }
 
+type ModelSortKey = "model" | "tokens" | "cache" | "turns" | "cost";
+
 export function ModelPanel({
   overview,
   unit,
@@ -395,10 +387,60 @@ export function ModelPanel({
   overview: Overview;
   unit: CostUnit;
 }) {
-  const entries = [...(overview.models ?? [])].sort(
-    (a, b) => b.cost.raw - a.cost.raw,
-  );
-  const max = Math.max(...entries.map((entry) => entry.cost.raw), 1);
+  const [sortKey, setSortKey] = useState<ModelSortKey>("tokens");
+  const [sortAsc, setSortAsc] = useState(false);
+  const rawEntries = overview.models ?? [];
+  const totalRaw = rawEntries.reduce((sum, entry) => sum + entry.cost.raw, 0);
+  const max = Math.max(...rawEntries.map((entry) => entry.cost.raw), 1);
+
+  function toggleSort(next: ModelSortKey) {
+    if (sortKey === next) {
+      setSortAsc((asc) => !asc);
+    } else {
+      setSortKey(next);
+      setSortAsc(next === "model");
+    }
+  }
+
+  const entries = [...rawEntries].sort((a, b) => {
+    const dir = sortAsc ? 1 : -1;
+    if (sortKey === "model") return dir * a.model.localeCompare(b.model);
+    if (sortKey === "turns") return dir * (a.turnCount - b.turnCount);
+    if (sortKey === "cache") {
+      const ac = cacheHitRatio(a.cost) ?? -1;
+      const bc = cacheHitRatio(b.cost) ?? -1;
+      return dir * (ac - bc);
+    }
+    if (sortKey === "cost") {
+      const ac = costValue(a.cost, unit) ?? -1;
+      const bc = costValue(b.cost, unit) ?? -1;
+      return dir * (ac - bc);
+    }
+    return dir * (a.cost.raw - b.cost.raw);
+  });
+
+  const sortMark = (key: ModelSortKey) =>
+    sortKey === key ? (sortAsc ? " ↑" : " ↓") : "";
+
+  function exportModelsCsv() {
+    const header = ["model", "tokens", "share_pct", "cache_hit_pct", "turns", "credits", "usd", "unpriced_tokens"];
+    const rows = entries.map((entry) => {
+      const hit = cacheHitRatio(entry.cost);
+      const sharePct = totalRaw > 0 ? (100 * entry.cost.raw) / totalRaw : 0;
+      return [
+        entry.model,
+        entry.cost.raw,
+        sharePct.toFixed(2),
+        hit == null ? "" : (100 * hit).toFixed(2),
+        entry.turnCount,
+        entry.cost.credits ?? "",
+        entry.cost.usd ?? "",
+        entry.unpricedRaw,
+      ];
+    });
+    downloadCsv("model-usage.csv", header, rows);
+  }
+
   return (
     <div className="model-table" data-testid="model-table">
       {entries.length === 0 ? (
@@ -408,66 +450,105 @@ export function ModelPanel({
           <table className="mt">
             <TableHeader>
               <TableRow>
-                <TableHead scope="col">模型</TableHead>
+                <TableHead scope="col">
+                  <button type="button" className="turn-sort-btn" onClick={() => toggleSort("model")}>
+                    模型{sortMark("model")}
+                  </button>
+                </TableHead>
                 <TableHead scope="col">Token 占比</TableHead>
                 <TableHead scope="col" className="right">
-                  Token
+                  <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("tokens")}>
+                    Token{sortMark("tokens")}
+                  </button>
                 </TableHead>
                 <TableHead scope="col" className="right">
-                  轮次
+                  <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("cache")}>
+                    缓存命中{sortMark("cache")}
+                  </button>
                 </TableHead>
                 <TableHead scope="col" className="right">
-                  费用（{unit}）
+                  <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("turns")}>
+                    轮次{sortMark("turns")}
+                  </button>
+                </TableHead>
+                <TableHead scope="col" className="right">
+                  <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("cost")}>
+                    费用（{unit}）{sortMark("cost")}
+                  </button>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {entries.map((entry) => (
-                <TableRow key={entry.model}>
-                  <TableHead scope="row" className="mt-model">
-                    {entry.model}
-                    {entry.cost.unmeasured ? (
-                      <small className="model-usage-note">{entry.cost.unmeasured} 次调用用量未记录</small>
-                    ) : null}
-                  </TableHead>
-                  <TableCell>
-                    <div
-                      className="mt-bar"
-                      title={formatCostTitle(entry.cost, "tokens")}
-                    >
-                      <i
-                        style={{
-                          width: `${(100 * entry.cost.raw) / max}%`,
-                          background:
-                            entry.unpricedRaw > 0
-                              ? "var(--chart-orange)"
-                              : "var(--chart-violet)",
-                        }}
-                      />
-                    </div>
-                  </TableCell>
-                  <TableCell className="right num" title={formatCostTitle(entry.cost, "tokens")}>
-                    {formatCostTokens(entry.cost)}
-                  </TableCell>
-                  <TableCell className="right num">{entry.turnCount.toLocaleString()}</TableCell>
-                  <TableCell className="right num" title={formatCostTitle(entry.cost, unit)}>
-                    {entry.unpricedRaw > 0 && entry.cost.credits == null && entry.cost.usd == null
-                      ? "未定价"
-                      : formatCost(entry.cost, unit)}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {entries.map((entry) => {
+                const hit = cacheHitRatio(entry.cost);
+                const sharePct = totalRaw > 0 ? (100 * entry.cost.raw) / totalRaw : 0;
+                return (
+                  <TableRow key={entry.model}>
+                    <TableHead scope="row" className="mt-model">
+                      {entry.model}
+                      {entry.cost.unmeasured ? (
+                        <small className="model-usage-note">{entry.cost.unmeasured} 次调用用量未记录</small>
+                      ) : null}
+                    </TableHead>
+                    <TableCell>
+                      <div className="mt-bar-wrap">
+                        <div
+                          className="mt-bar"
+                          title={formatCostTitle(entry.cost, "tokens")}
+                        >
+                          <i
+                            style={{
+                              width: `${(100 * entry.cost.raw) / max}%`,
+                              background:
+                                entry.unpricedRaw > 0
+                                  ? "var(--color-warn-bar)"
+                                  : "var(--accent-primary)",
+                            }}
+                          />
+                        </div>
+                        <span className="mt-bar-pct mono">{formatPercent(sharePct)}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="right num" title={formatCostTitle(entry.cost, "tokens")}>
+                      {formatCostTokens(entry.cost)}
+                    </TableCell>
+                    <TableCell className="right num">
+                      {hit == null ? "—" : (
+                        <span className="mt-cache-val">{formatPercent(100 * hit)}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="right num">{entry.turnCount.toLocaleString()}</TableCell>
+                    <TableCell className="right num" title={formatCostTitle(entry.cost, unit)}>
+                      {entry.unpricedRaw > 0 && entry.cost.credits == null && entry.cost.usd == null
+                        ? "未定价"
+                        : formatCost(entry.cost, unit)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </table>
         </div>
       )}
-      <div className="models-legend">
-        <span>
-          <i style={{ background: "var(--chart-violet)" }} /> 已定价
-        </span>
-        <span>
-          <i style={{ background: "var(--chart-orange)" }} /> 含未定价用量
-        </span>
+      <div className="model-table-foot">
+        <div className="models-legend">
+          <span>
+            <i style={{ background: "var(--accent-primary)" }} /> 已定价
+          </span>
+          <span>
+            <i style={{ background: "var(--color-warn-bar)" }} /> 含未定价用量
+          </span>
+        </div>
+        {entries.length > 0 && (
+          <button
+            type="button"
+            className="turn-export-btn"
+            title="导出模型用量表为 CSV"
+            onClick={exportModelsCsv}
+          >
+            导出 CSV
+          </button>
+        )}
       </div>
     </div>
   );
