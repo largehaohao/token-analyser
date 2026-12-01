@@ -211,42 +211,6 @@ export function CompositionPanel({
           })()}
         </p>
       )}
-      <div className="comp-rows">
-        {rows.map((row) => (
-          <div className="comp-row" key={row.key}>
-            <span className="sw" style={{ background: row.fill }} />
-            <div className="comp-main">
-              <div className="comp-top">
-                <span className="comp-name">{row.label}</span>
-                <span
-                  className="comp-val num"
-                  title={`${row.label}：${formatExactTokens(row.value)} tokens`}
-                >
-                  {formatCompactTokens(row.value)}
-                </span>
-              </div>
-              <div className="comp-bar">
-                <i
-                  style={{
-                    width: `${Math.min(100, pct(row.value))}%`,
-                    background: row.fill,
-                  }}
-                />
-                {row.subWidth > 0 && (
-                  <i
-                    className="sub"
-                    style={{ width: `${row.subWidth}%`, background: row.subFill }}
-                  />
-                )}
-              </div>
-              <div className="comp-sub">{row.sub}</div>
-            </div>
-            <span className="comp-pct num">
-              {total > 0 ? formatPercent(pct(row.value)) : "—"}
-            </span>
-          </div>
-        ))}
-      </div>
       {unpriced > 0 && (
         <p className="chart-desc">
           其中 {formatCompactTokens(unpriced)} 未定价 Token，已包含在输入和输出中（未计入费用）。

@@ -39,19 +39,17 @@ export function useReducedMotion(): boolean {
 }
 
 /**
- * rAF count-up toward `target`. Mounts animate from zero; later changes
- * retarget from the currently displayed value so live refreshes stay smooth.
- * Reduced motion and null targets resolve immediately.
+ * rAF interpolation toward `target` on live updates. Mounts land immediately at
+ * `target` (no slot-machine count-up from zero); subsequent live changes ease
+ * smoothly from the previous reading.
  */
 export function useAnimatedNumber(
   target: number | null,
-  duration = 450,
+  duration = 280,
 ): number | null {
   const reduced = useReducedMotion();
-  const [display, setDisplay] = useState<number | null>(() =>
-    reduced || target == null ? target : 0,
-  );
-  const fromRef = useRef<number | null>(reduced ? target : 0);
+  const [display, setDisplay] = useState<number | null>(() => target);
+  const fromRef = useRef<number | null>(target);
   const frameRef = useRef<number | null>(null);
 
   useEffect(() => {

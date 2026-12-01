@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Overview } from "./api";
 import type { SliceKey } from "./buckets";
 import {
@@ -74,7 +74,7 @@ export function OverviewPage({
   filterScope,
   fetchOverviewForModel,
   priceSheetOpen: controlledPriceSheetOpen,
-  onTogglePriceSheet: _onTogglePriceSheet,
+  onTogglePriceSheet,
 }: Props) {
   const { unit, setUnit } = useUnit();
   const [focusedSlice, setFocusedSlice] = useState<string | null>(null);
@@ -118,6 +118,7 @@ export function OverviewPage({
         open={priceSheetOpen}
         reloadKey={priceSheetReload}
         onUpdate={onUpdateModelPrices}
+        onClose={onTogglePriceSheet ? () => onTogglePriceSheet(false) : undefined}
         updating={updatingModelPrices}
         status={pricingStatus}
       />
@@ -308,4 +309,3 @@ export function OverviewPage({
     </main>
   );
 }
-import { useEffect, useRef, useState } from "react";

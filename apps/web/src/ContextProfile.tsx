@@ -31,6 +31,10 @@ function BucketPanel({
   open: boolean;
   onToggle: () => void;
 }) {
+  const maxItemChars = bucket.items.reduce(
+    (max, item) => Math.max(max, item.chars),
+    0,
+  );
   return (
     <div className={`context-bucket ${open ? "open" : ""}`}>
       <BareButton
@@ -49,22 +53,31 @@ function BucketPanel({
           <p className="context-empty">{EMPTY[id]}</p>
         ) : (
           <ul className="context-items">
-            {bucket.items.map((item) => (
-              <li key={`${id}-${item.name}-${item.source ?? ""}`}>
-                <div className="context-item-top">
-                  <span className="context-item-name">{item.name}</span>
-                  <span className="context-item-chars">
-                    {item.chars.toLocaleString("en-US")}
-                  </span>
-                </div>
-                {item.source && (
-                  <div className="context-item-source">{item.source}</div>
-                )}
-                {item.description && (
-                  <div className="context-item-desc">{item.description}</div>
-                )}
-              </li>
-            ))}
+            {bucket.items.map((item) => {
+              const pct =
+                maxItemChars > 0
+                  ? Math.max(3, (100 * item.chars) / maxItemChars)
+                  : 0;
+              return (
+                <li key={`${id}-${item.name}-${item.source ?? ""}`}>
+                  <div className="context-item-top">
+                    <span className="context-item-name">{item.name}</span>
+                    <span className="context-item-chars">
+                      {item.chars.toLocaleString("en-US")}
+                    </span>
+                  </div>
+                  <div className="context-item-bar" aria-hidden="true">
+                    <span style={{ width: `${pct.toFixed(1)}%` }} />
+                  </div>
+                  {item.source && (
+                    <div className="context-item-source">{item.source}</div>
+                  )}
+                  {item.description && (
+                    <div className="context-item-desc">{item.description}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ))}
     </div>
@@ -76,11 +89,11 @@ export function ContextProfileCard({ profile, open, onOpen }: Props) {
     onOpen(open === id ? null : id);
   }
 
-  const totalChars = (profile.tools.chars ?? 0) + (profile.skills.chars ?? 0);
-  const topPills = [
-    ...profile.tools.items.slice(0, 6),
-    ...profile.skills.items.slice(0, 4),
-  ];
+  const toolsChars = profile.tools.chars ?? 0;
+  const skillsChars = profile.skills.chars ?? 0;
+  const totalChars = toolsChars + skillsChars;
+  const toolsPct = totalChars > 0 ? (100 * toolsChars) / totalChars : 0;
+  const skillsPct = totalChars > 0 ? (100 * skillsChars) / totalChars : 0;
 
   return (
     <Panel role="region" className="chart-card context-card" data-testid="context-card">
@@ -88,18 +101,26 @@ export function ContextProfileCard({ profile, open, onOpen }: Props) {
         <h3>工具与技能上下文</h3>
         <span className="context-card-total mono">{formatCompactTokens(totalChars)} chars</span>
       </div>
-      {topPills.length > 0 && (
-        <div className="context-pill-cloud" aria-hidden="true">
-          {topPills.map((item) => (
-            <span key={`${item.name}-${item.source ?? ""}`} className="context-mini-pill mono">
-              {item.name} · {formatCompactTokens(item.chars)}
-            </span>
-          ))}
+      {totalChars > 0 && (
+        <div className="context-ratio-bar" aria-hidden="true">
+          {toolsChars > 0 && (
+            <span
+              className="context-ratio-tools"
+              style={{ width: `${toolsPct.toFixed(1)}%` }}
+              title={`工具 ${toolsPct.toFixed(0)}%`}
+            />
+          )}
+          {skillsChars > 0 && (
+            <span
+              className="context-ratio-skills"
+              style={{ width: `${skillsPct.toFixed(1)}%` }}
+              title={`技能 ${skillsPct.toFixed(0)}%`}
+            />
+          )}
         </div>
       )}
       <p className="chart-desc">
-        点击工具或技能，查看注入上下文由哪些条目组成。长度为字符数，不是账单
-        token。
+        展开查看注入上下文的条目明细。长度为字符数，非账单 token。
       </p>
       <div className="context-buckets">
         <BucketPanel

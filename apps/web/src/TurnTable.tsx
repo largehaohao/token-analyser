@@ -2,12 +2,15 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionSource, Turn } from "./api";
 import { LABEL_CHIP, treeAppearance } from "./buckets";
 import {
+  costValue,
   formatCost,
   formatCostTitle,
   formatExactTokens,
   formatPercent,
   formatPerformanceNumber,
+  type CostUnit,
 } from "./format";
+import { useUnit } from "./UnitContext";
 import { MixBar } from "./MixBar";
 import { TurnSparkline } from "./TurnSparkline";
 import { BareButton, Button, Icon, Panel } from "./ui";
@@ -38,6 +41,10 @@ type Props = {
   /** Sharpens the missing-TTFT note where one source can record more. */
   source?: SessionSource;
 };
+
+type SortKey = "time" | "input" | "output" | "cost" | "ttft" | "speed";
+type QuickFilter = "all" | "flagged" | "tools";
+type DetailTab = "prompt" | "response" | "tools";
 
 function excerpt(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -70,6 +77,201 @@ function formatTurnTime(iso: string): string {
     : "—";
 }
 
+function turnCostUnit(turn: Turn, unit: CostUnit): "credits" | "usd" {
+  if (unit === "credits" || unit === "usd") return unit;
+  return turn.cost.usd != null && turn.cost.credits == null ? "usd" : "credits";
+}
+
+function turnNumericCost(turn: Turn, unit: CostUnit): number {
+  const moneyUnit = turnCostUnit(turn, unit);
+  return costValue(turn.cost, moneyUnit) ?? -1;
+}
+
+function isFlaggedTurn(turn: Turn): boolean {
+  return turn.bucket === "reread" || (turn.labels?.length ?? 0) > 0;
+}
+
+function CopySnippetButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => {
+    if (timerRef.current != null) window.clearTimeout(timerRef.current);
+  }, []);
+  return (
+    <button
+      type="button"
+      className={`turn-copy-btn${copied ? " is-copied" : ""}`}
+      aria-label={copied ? `已复制${label}` : `复制${label}`}
+      onClick={() => {
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(text).catch(() => {});
+        }
+        setCopied(true);
+        if (timerRef.current != null) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => setCopied(false), 1500);
+      }}
+    >
+      <Icon name={copied ? "check" : "copy"} />
+      <span>{copied ? "已复制" : "复制"}</span>
+    </button>
+  );
+}
+
+function TurnDetailContent({
+  turn,
+  displayDateTime,
+  ttft,
+  speed,
+  ttftNote,
+  speedNote,
+}: {
+  turn: Turn;
+  displayDateTime: string;
+  ttft: string;
+  speed: string;
+  ttftNote: string;
+  speedNote: string;
+}) {
+  const [tab, setTab] = useState<DetailTab>("prompt");
+  const hasResponse = Boolean(turn.response);
+  const toolCount = turn.tools.length;
+
+  return (
+    <div className="turn-detail-inner">
+      <div className="turn-detail-summary mono">
+        <span>{displayDateTime}</span>
+        <span>{turn.model ?? "未记录模型"}{turn.effort ? ` · ${turn.effort}` : ""}</span>
+        <span>
+          {turn.fastMode ? "Fast" : "Standard"}
+          {turn.pricing
+            ? ` ×${turn.pricing.multiplier}`
+            : turn.cost.credits == null && turn.cost.usd == null
+              ? " · 未定价"
+              : ""}
+        </span>
+        <span>
+          总量 <b>{turn.usageRecorded === false ? "未记录" : formatExactTokens(turn.cost.raw)}</b>
+        </span>
+        <span>
+          未缓存 <b>{turn.usageRecorded === false ? "—" : formatExactTokens(turn.cost.uncached_input)}</b>
+        </span>
+        <span>
+          缓存 <b>{turn.usageRecorded === false ? "—" : formatExactTokens(turn.cost.cached_input)}</b>
+        </span>
+        <span>
+          输出 <b>{turn.usageRecorded === false ? "—" : formatExactTokens(turn.cost.output)}</b>
+        </span>
+        {turn.usage.cache_write_input_tokens > 0 && (
+          <span>
+            缓存写入 <b>{formatExactTokens(turn.usage.cache_write_input_tokens)}</b>
+          </span>
+        )}
+        <span title={formatCostTitle(turn.cost, "credits")}>
+          Credits <b>{formatCost(turn.cost, "credits")}</b>
+        </span>
+        <span title={formatCostTitle(turn.cost, "usd")}>
+          USD <b>{formatCost(turn.cost, "usd")}</b>
+        </span>
+        <span title={ttftNote}>TTFT <b>{ttft} s</b></span>
+        <span title={speedNote}>速率 <b>{speed} tok/s</b></span>
+      </div>
+
+      {turn.pricing && (
+        <p className="turn-evidence-meta mono" aria-label="Token 单价">
+          单价（每百万 token · {turn.pricing.unit === "usd" ? "USD" : "credits"}）：输入{" "}
+          {formatTokenRate(turn.pricing.input)} · 缓存{" "}
+          {formatTokenRate(turn.pricing.cached)} · 输出{" "}
+          {formatTokenRate(turn.pricing.output)}
+          {turn.pricing.cacheWrite != null
+            ? ` · 缓存写入 ${formatTokenRate(turn.pricing.cacheWrite)}`
+            : ""}
+        </p>
+      )}
+
+      <div className="turn-detail-tabs" role="tablist" aria-label="本轮内容">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "prompt"}
+          className={tab === "prompt" ? "is-active" : ""}
+          onClick={() => setTab("prompt")}
+        >
+          Prompt
+        </button>
+        {hasResponse && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "response"}
+            className={tab === "response" ? "is-active" : ""}
+            onClick={() => setTab("response")}
+          >
+            回复
+          </button>
+        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "tools"}
+          className={tab === "tools" ? "is-active" : ""}
+          onClick={() => setTab("tools")}
+        >
+          工具调用 ({toolCount})
+        </button>
+      </div>
+
+      <div className="turn-detail-panel">
+        {tab === "prompt" && (
+          <div className="turn-code-block">
+            <div className="turn-code-head">
+              <span>用户提示</span>
+              {turn.prompt && <CopySnippetButton text={turn.prompt} label="提示词" />}
+            </div>
+            <pre>{turn.prompt || "（无用户提示）"}</pre>
+          </div>
+        )}
+        {tab === "response" && hasResponse && (
+          <div className="turn-code-block">
+            <div className="turn-code-head">
+              <span>模型回复</span>
+              <CopySnippetButton text={turn.response!} label="模型回复" />
+            </div>
+            <pre>{turn.response}</pre>
+          </div>
+        )}
+        {tab === "tools" && (
+          toolCount === 0 ? (
+            <p className="empty-turns">该轮没有工具调用。</p>
+          ) : (
+            <ul className="turn-tool-list">
+              {turn.tools.map((tool, i) => (
+                <li key={`${turn.id}-tool-${i}`} className="turn-tool-item">
+                  <div className="turn-code-head">
+                    <strong className="mono">{tool.name}</strong>
+                    {tool.input && <CopySnippetButton text={tool.input} label="工具参数" />}
+                  </div>
+                  <pre>{tool.input || "（无输入）"}</pre>
+                  {tool.outputPreview && (
+                    <p className="turn-output">
+                      {tool.outputPreview}
+                      {tool.outputBytes > 0 && (
+                        <span className="mono">
+                          {" "}· {tool.outputBytes.toLocaleString("en-US")} B ·{" "}
+                          {tool.outputSha256.slice(0, 8)}
+                        </span>
+                      )}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function TurnTable({
   turns,
   turnIds,
@@ -79,10 +281,14 @@ export function TurnTable({
   scopeLabel,
   source,
 }: Props) {
-  const filtered = useMemo(
+  const { unit } = useUnit();
+  const baseTurns = useMemo(
     () => sortTurnsDescending(turns.filter((t) => turnIds.has(t.id))),
     [turns, turnIds],
   );
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("time");
+  const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
   const [limit, setLimit] = useState(TURN_PAGE_SIZE);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [newTurnIds, setNewTurnIds] = useState<Set<string>>(() => new Set());
@@ -91,9 +297,70 @@ export function TurnTable({
   const highlightTimersRef = useRef<Map<string, number>>(new Map());
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
 
+  const flaggedCount = useMemo(
+    () => baseTurns.filter(isFlaggedTurn).length,
+    [baseTurns],
+  );
+  const toolsCount = useMemo(
+    () => baseTurns.filter((t) => t.tools.length > 0).length,
+    [baseTurns],
+  );
+
+  const filtered = useMemo(() => {
+    const subset =
+      quickFilter === "flagged"
+        ? baseTurns.filter(isFlaggedTurn)
+        : quickFilter === "tools"
+          ? baseTurns.filter((t) => t.tools.length > 0)
+          : baseTurns;
+    if (sortKey === "time" && sortDir === "desc") return subset;
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...subset].sort((a, b) => {
+      if (sortKey === "time") {
+        const at = Date.parse(turnTimestamp(a)) || 0;
+        const bt = Date.parse(turnTimestamp(b)) || 0;
+        return (at - bt) * dir;
+      }
+      if (sortKey === "input") {
+        const av = a.cost.uncached_input + a.cost.cached_input;
+        const bv = b.cost.uncached_input + b.cost.cached_input;
+        return (av - bv) * dir;
+      }
+      if (sortKey === "output") {
+        return (a.cost.output - b.cost.output) * dir;
+      }
+      if (sortKey === "cost") {
+        return (turnNumericCost(a, unit) - turnNumericCost(b, unit)) * dir;
+      }
+      if (sortKey === "ttft") {
+        const av = a.requestPerformance?.ttftMs ?? -1;
+        const bv = b.requestPerformance?.ttftMs ?? -1;
+        return (av - bv) * dir;
+      }
+      const av = a.requestPerformance?.outputTokensPerSecond ?? -1;
+      const bv = b.requestPerformance?.outputTokensPerSecond ?? -1;
+      return (av - bv) * dir;
+    });
+  }, [baseTurns, quickFilter, sortKey, sortDir, unit]);
+
+  function toggleSort(nextKey: SortKey) {
+    if (sortKey === nextKey) {
+      setSortDir((current) => (current === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(nextKey);
+      setSortDir("desc");
+    }
+  }
+
+  function sortIndicator(key: SortKey): string {
+    if (sortKey !== key) return "";
+    return sortDir === "desc" ? " ↓" : " ↑";
+  }
+
   useEffect(() => {
     setLimit(TURN_PAGE_SIZE);
     setExpandedId(null);
+    setQuickFilter("all");
     seenTurnIdsRef.current.clear();
     initializedResetKeyRef.current = null;
     for (const timer of highlightTimersRef.current.values()) {
@@ -151,6 +418,7 @@ export function TurnTable({
 
   useEffect(() => {
     if (!highlightTurnId) return;
+    setQuickFilter("all");
     setExpandedId(highlightTurnId);
     const reduceMotion =
       typeof window !== "undefined" &&
@@ -160,6 +428,9 @@ export function TurnTable({
       behavior: highlightScrollBehavior(reduceMotion),
     });
   }, [highlightTurnId, highlightNonce]);
+
+  const costColLabel =
+    unit === "credits" ? "费用 (credits)" : unit === "usd" ? "费用 (USD)" : "费用";
 
   return (
     <Panel className="turn-table-wrap chart-card">
@@ -171,16 +442,50 @@ export function TurnTable({
           </h3>
           <TurnSparkline turns={filtered} />
         </div>
-        {filtered.length > 0 && (
-          <div className="mix-legend">
-            <span className="swatch uncached" /> 未缓存
-            <span className="swatch cached" /> 缓存
-            <span className="swatch output" /> 输出
+        <div className="turn-table-controls">
+          <div className="turn-filter-group" role="group" aria-label="轮次快捷筛选">
+            <button
+              type="button"
+              className={quickFilter === "all" ? "is-active" : ""}
+              aria-pressed={quickFilter === "all"}
+              onClick={() => setQuickFilter("all")}
+            >
+              全部 ({baseTurns.length})
+            </button>
+            <button
+              type="button"
+              className={quickFilter === "flagged" ? "is-active" : ""}
+              aria-pressed={quickFilter === "flagged"}
+              disabled={flaggedCount === 0}
+              onClick={() => setQuickFilter("flagged")}
+            >
+              可优化 ({flaggedCount})
+            </button>
+            <button
+              type="button"
+              className={quickFilter === "tools" ? "is-active" : ""}
+              aria-pressed={quickFilter === "tools"}
+              disabled={toolsCount === 0}
+              onClick={() => setQuickFilter("tools")}
+            >
+              含工具 ({toolsCount})
+            </button>
           </div>
-        )}
+          {filtered.length > 0 && (
+            <div className="mix-legend">
+              <span className="swatch uncached" /> 未缓存
+              <span className="swatch cached" /> 缓存
+              <span className="swatch output" /> 输出
+            </div>
+          )}
+        </div>
       </div>
       {filtered.length === 0 ? (
-        <p className="empty-turns">该节点没有轮次。点选「本会话」查看全部。</p>
+        <p className="empty-turns">
+          {quickFilter !== "all"
+            ? "当前筛选条件下没有轮次。"
+            : "该节点没有轮次。点选「本会话」查看全部。"}
+        </p>
       ) : (
         <>
           <div
@@ -191,26 +496,74 @@ export function TurnTable({
           >
             <table className="turn-table">
               <caption className="visually-hidden">
-                轮次用量，使用时间旁的按钮展开明细
+                轮次用量，点击行或时间旁的按钮展开明细
               </caption>
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col" className="col-time" aria-sort="descending">
-                    时间
+                  <TableHead
+                    scope="col"
+                    className="col-time"
+                    aria-sort={sortKey === "time" ? (sortDir === "desc" ? "descending" : "ascending") : "none"}
+                  >
+                    <button type="button" className="turn-sort-btn" onClick={() => toggleSort("time")}>
+                      时间{sortIndicator("time")}
+                    </button>
                   </TableHead>
                   <TableHead scope="col" className="col-prompt">本轮目的</TableHead>
                   <TableHead scope="col" className="col-bucket">分类</TableHead>
                   <TableHead scope="col" className="col-tools">工具</TableHead>
                   <TableHead scope="col" className="col-mix">构成</TableHead>
                   <TableHead scope="col" className="col-cache turn-cache" title="已缓存输入 ÷ 输入">缓存</TableHead>
-                  <TableHead scope="col" className="col-tok turn-token num-col" title="输入 token，包含已缓存部分">
-                    Token 输入
+                  <TableHead
+                    scope="col"
+                    className="col-tok turn-token num-col"
+                    title="输入 token，包含已缓存部分"
+                    aria-sort={sortKey === "input" ? (sortDir === "desc" ? "descending" : "ascending") : "none"}
+                  >
+                    <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("input")}>
+                      Token 输入{sortIndicator("input")}
+                    </button>
                   </TableHead>
-                  <TableHead scope="col" className="col-tok turn-token num-col" title="输出 token">
-                    Token 输出
+                  <TableHead
+                    scope="col"
+                    className="col-tok turn-token num-col"
+                    title="输出 token"
+                    aria-sort={sortKey === "output" ? (sortDir === "desc" ? "descending" : "ascending") : "none"}
+                  >
+                    <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("output")}>
+                      Token 输出{sortIndicator("output")}
+                    </button>
                   </TableHead>
-                  <TableHead scope="col" className="col-perf turn-performance num-col" title="本次请求发出到首 token 的等待时间">TTFT (s)</TableHead>
-                  <TableHead scope="col" className="col-perf turn-performance num-col" title="本次请求的输出 token 速度；有 TTFT 时按解码时长（请求时长 − TTFT）计算">tok/s</TableHead>
+                  <TableHead
+                    scope="col"
+                    className="col-cost turn-cost num-col"
+                    title="本轮估算费用"
+                    aria-sort={sortKey === "cost" ? (sortDir === "desc" ? "descending" : "ascending") : "none"}
+                  >
+                    <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("cost")}>
+                      {costColLabel}{sortIndicator("cost")}
+                    </button>
+                  </TableHead>
+                  <TableHead
+                    scope="col"
+                    className="col-perf turn-performance num-col"
+                    title="本次请求发出到首 token 的等待时间"
+                    aria-sort={sortKey === "ttft" ? (sortDir === "desc" ? "descending" : "ascending") : "none"}
+                  >
+                    <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("ttft")}>
+                      TTFT (s){sortIndicator("ttft")}
+                    </button>
+                  </TableHead>
+                  <TableHead
+                    scope="col"
+                    className="col-perf turn-performance num-col"
+                    title="本次请求的输出 token 速度；有 TTFT 时按解码时长（请求时长 − TTFT）计算"
+                    aria-sort={sortKey === "speed" ? (sortDir === "desc" ? "descending" : "ascending") : "none"}
+                  >
+                    <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("speed")}>
+                      tok/s{sortIndicator("speed")}
+                    </button>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -224,13 +577,19 @@ export function TurnTable({
                   const performance = t.requestPerformance;
                   const inputTokens =
                     t.cost.uncached_input + t.cost.cached_input;
-                  const ttft = formatPerformanceNumber(performance?.ttftMs == null ? null : performance.ttftMs / 1000);
-                  const speed = formatPerformanceNumber(performance?.outputTokensPerSecond);
+                  const moneyUnit = turnCostUnit(t, unit);
+                  const ttft = formatPerformanceNumber(
+                    performance?.ttftMs == null ? null : performance.ttftMs / 1000,
+                  );
+                  const speed = formatPerformanceNumber(
+                    performance?.outputTokensPerSecond,
+                  );
                   const speedNote = performance?.speedSource === "decode"
                     ? "本次请求输出 token ÷ 解码时长（请求时长 − 首 token 等待）"
                     : performance?.speedSource === "duration"
                       ? "本次请求输出 token ÷ 请求总耗时（含首 token 等待）"
-                      : performance?.speedSource === "recorded" ? "采用日志记录的本次请求输出速度"
+                      : performance?.speedSource === "recorded"
+                        ? "采用日志记录的本次请求输出速度"
                         : "日志未记录本次请求的输出速度或完整耗时";
                   const ttftNote = performance?.ttftMs == null
                     ? source === "pi"
@@ -245,13 +604,24 @@ export function TurnTable({
                           else rowRefs.current.delete(t.id);
                         }}
                         className={[
+                          "turn-clickable-row",
                           highlightTurnId === t.id ? "highlighted" : "",
                           expanded ? "expanded" : "",
                           newTurnIds.has(t.id) ? "turn-row-new" : "",
-                          t.bucket === "reread" || (t.labels?.length ?? 0) > 0 ? "is-flagged" : "",
+                          isFlaggedTurn(t) ? "is-flagged" : "",
                         ]
                           .filter(Boolean)
                           .join(" ")}
+                        onClick={(event) => {
+                          if (
+                            event.target instanceof Element &&
+                            event.target.closest("button, a, input")
+                          ) {
+                            return;
+                          }
+                          if (window.getSelection()?.toString()) return;
+                          setExpandedId((current) => (current === t.id ? null : t.id));
+                        }}
                       >
                         <TableCell title={displayDateTime}>
                           <BareButton
@@ -275,7 +645,7 @@ export function TurnTable({
                           </BareButton>
                         </TableCell>
                         <TableCell className="prompt-col" title={t.prompt}>
-                          {excerpt(t.prompt, 80)}
+                          {excerpt(t.prompt, 100)}
                         </TableCell>
                         <TableCell className="bucket-col">
                           {appearance ? (
@@ -362,125 +732,30 @@ export function TurnTable({
                             ? "用量未记录"
                             : formatExactTokens(t.cost.output)}
                         </TableCell>
+                        <TableCell
+                          className="turn-cost num-col"
+                          title={formatCostTitle(t.cost, moneyUnit)}
+                        >
+                          {formatCost(t.cost, moneyUnit)}
+                        </TableCell>
                         <TableCell className="turn-performance num-col" title={ttftNote}>
                           {ttft}
                         </TableCell>
-                        <TableCell className="turn-performance num-col" title={speedNote}>{speed}</TableCell>
+                        <TableCell className="turn-performance num-col" title={speedNote}>
+                          {speed}
+                        </TableCell>
                       </TableRow>
                       {expanded && (
                         <TableRow className="turn-detail" id={`turn-detail-${t.id}`}>
-                          <TableCell colSpan={10}>
-                            <p className="turn-evidence-meta">
-                              {displayDateTime} · {t.model ?? "未记录模型"}
-                              {t.effort ? ` · ${t.effort}` : ""}
-                            </p>
-                            <dl className="turn-detail-metrics" aria-label="本次 LLM 请求性能">
-                              <div><dt>TTFT</dt><dd title={ttftNote}>{ttft} s</dd></div>
-                              <div><dt>tok/s</dt><dd title={speedNote}>{speed} tok/s</dd></div>
-                            </dl>
-                            <p className="turn-evidence-meta">
-                              {performance?.ttftMs == null ? "日志未记录本次请求的 TTFT。" : "TTFT 为本次请求发出到首 token 的等待时间。"}
-                              {speedNote}。
-                            </p>
-                            <dl
-                              className="turn-detail-metrics"
-                              aria-label="Token 与费用明细"
-                            >
-                              <div>
-                                <dt>计价模式</dt>
-                                <dd>
-                                  {t.fastMode ? "Fast" : "Standard"}
-                                  {t.pricing
-                                    ? ` ×${t.pricing.multiplier}`
-                                    : t.cost.credits == null && t.cost.usd == null ? " · 未定价" : t.cost.usd != null && t.cost.credits == null ? " · 日志费用" : ""}
-                                </dd>
-                              </div>
-                              <div>
-                                <dt>总 Token</dt>
-                                <dd>{t.usageRecorded === false ? "用量未记录" : formatExactTokens(t.cost.raw)}</dd>
-                              </div>
-                              <div>
-                                <dt>未缓存输入</dt>
-                                <dd>
-                                  {t.usageRecorded === false ? "—" : formatExactTokens(t.cost.uncached_input)}
-                                </dd>
-                              </div>
-                              <div>
-                                <dt>缓存输入</dt>
-                                <dd>
-                                  {t.usageRecorded === false ? "—" : formatExactTokens(t.cost.cached_input)}
-                                </dd>
-                              </div>
-                              <div>
-                                <dt>输出</dt>
-                                <dd>{t.usageRecorded === false ? "—" : formatExactTokens(t.cost.output)}</dd>
-                              </div>
-                              {t.usage.cache_write_input_tokens > 0 && <div><dt>缓存写入（含于输入）</dt><dd>{formatExactTokens(t.usage.cache_write_input_tokens)}</dd></div>}
-                              <div>
-                                <dt>Credits</dt>
-                                <dd title={formatCostTitle(t.cost, "credits")}>
-                                  {formatCost(t.cost, "credits")}
-                                </dd>
-                              </div>
-                              <div>
-                                <dt>USD</dt>
-                                <dd title={formatCostTitle(t.cost, "usd")}>
-                                  {formatCost(t.cost, "usd")}
-                                </dd>
-                              </div>
-                            </dl>
-                            {t.pricing && (
-                              <p
-                                className="turn-evidence-meta"
-                                aria-label="Token 单价"
-                              >
-                                每百万 token（{t.pricing.unit === "usd" ? "USD" : "credits"}）：未缓存输入{" "}
-                                {formatTokenRate(t.pricing.input)} · 缓存输入{" "}
-                                {formatTokenRate(t.pricing.cached)} · 输出{" "}
-                                {formatTokenRate(t.pricing.output)}
-                                {t.pricing.cacheWrite != null ? ` · 缓存写入 ${formatTokenRate(t.pricing.cacheWrite)}（5 分钟）` : ""}
-                              </p>
-                            )}
-                            <div className="turn-detail-grid ev-grid">
-                              {t.response ? <div><h4>回复</h4><pre>{t.response}</pre></div> : null}
-                              <div>
-                                <h4>提示</h4>
-                                <pre>{t.prompt || "（无用户提示）"}</pre>
-                              </div>
-                              <div>
-                                <h4>工具</h4>
-                                {t.tools.length === 0 ? (
-                                  <p className="empty-turns">
-                                    该轮没有工具调用。
-                                  </p>
-                                ) : (
-                                  <ul className="turn-tool-list">
-                                    {t.tools.map((tool, i) => (
-                                      <li key={`${t.id}-tool-${i}`}>
-                                        <strong>{tool.name}</strong>
-                                        <pre>{tool.input || "（无输入）"}</pre>
-                                        {tool.outputPreview && (
-                                          <p className="turn-output">
-                                            {tool.outputPreview}
-                                            {tool.outputBytes > 0 && (
-                                              <span>
-                                                {" "}
-                                                ·{" "}
-                                                {tool.outputBytes.toLocaleString(
-                                                  "en-US",
-                                                )}{" "}
-                                                B ·{" "}
-                                                {tool.outputSha256.slice(0, 8)}
-                                              </span>
-                                            )}
-                                          </p>
-                                        )}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                )}
-                              </div>
-                            </div>
+                          <TableCell colSpan={11}>
+                            <TurnDetailContent
+                              turn={t}
+                              displayDateTime={displayDateTime}
+                              ttft={ttft}
+                              speed={speed}
+                              ttftNote={ttftNote}
+                              speedNote={speedNote}
+                            />
                           </TableCell>
                         </TableRow>
                       )}

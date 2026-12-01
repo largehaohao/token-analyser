@@ -77,6 +77,7 @@ export function TrendPanel({
     retry,
   } = useModelFilteredOverview(baseOverview, filterScope, fetchOverviewForModel);
   const [mode, setMode] = useState<TrendMode>("daily");
+  const [chartView, setChartView] = useState<"bars" | "calendar">("bars");
   const [isNarrow, setIsNarrow] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 780px)").matches,
   );
@@ -149,19 +150,41 @@ export function TrendPanel({
             options={METRICS}
             onChange={onChartMetric}
           />
-          <div className="trend-modes" role="group" aria-label="趋势叠加方式">
-            {MODES.map((item) => (
+          {chartView === "bars" && (
+            <div className="trend-modes" role="group" aria-label="趋势叠加方式">
+              {MODES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="trend-mode"
+                  aria-pressed={mode === item.id}
+                  onClick={() => setMode(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {calendar.length > 0 && (
+            <div className="trend-modes" role="group" aria-label="趋势视图切换">
               <button
-                key={item.id}
                 type="button"
                 className="trend-mode"
-                aria-pressed={mode === item.id}
-                onClick={() => setMode(item.id)}
+                aria-pressed={chartView === "bars"}
+                onClick={() => setChartView("bars")}
               >
-                {item.label}
+                柱状图
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                className="trend-mode"
+                aria-pressed={chartView === "calendar"}
+                onClick={() => setChartView("calendar")}
+              >
+                日历
+              </button>
+            </div>
+          )}
         </div>
       </div>
       {overview == null ? (
@@ -181,6 +204,8 @@ export function TrendPanel({
         <p className="empty-inline">该时间范围内没有每日用量。</p>
       ) : (
         <>
+          {chartView === "bars" && (
+          <>
           <div className="chart-body trend" onScroll={barTip.reposition}>
             <div className="trend-content" style={{ minWidth: trendContentMinWidth(overview.days.length) }}>
               {overlay && (
@@ -421,7 +446,9 @@ export function TrendPanel({
               </span>
             )}
           </div>
-          {calendar.length > 0 && (
+          </>
+          )}
+          {chartView === "calendar" && calendar.length > 0 && (
             <div className="heat-calendar">
               <p className="heat-title">用量日历（按日强度）</p>
               <div className="heat-grid" role="group" aria-label="每日用量强度日历">

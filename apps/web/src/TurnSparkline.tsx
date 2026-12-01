@@ -93,7 +93,7 @@ export function TurnSparkline({ turns }: Props) {
               y={y}
               width={BAR_W}
               height={barH}
-              rx={2}
+              rx={1}
               className={
                 flagged
                   ? "turn-spark-bar is-flagged"

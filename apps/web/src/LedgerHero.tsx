@@ -177,7 +177,7 @@ export function LedgerHero({
         </span>
         <span className="ledger-hero-meta">
           {previousLabel && <span className={`ledger-delta ${comparison.direction}`}>{comparison.text}</span>}
-          <span>{dated.length} 天趋势 · 悬停或点击趋势可下钻至当日会话</span>
+          <span>{dated.length} 天统计窗口</span>
         </span>
       </div>
       {shape ? (

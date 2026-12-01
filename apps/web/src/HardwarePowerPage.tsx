@@ -33,6 +33,7 @@ import {
   type SeriesPoint,
 } from "./hardware-power";
 import { getPowerFeed, getRuntimeConfig } from "./api";
+import { ChartTooltip } from "./ChartTooltip";
 import { easeOutCubic, lerp, sameGapPattern, useAnimatedNumber } from "./motion";
 import { Button, Notice, Panel, SegmentedControl, srTable } from "./ui";
 import { LegacyBadge as Badge } from "@/components/ui/legacy-badge";
@@ -251,6 +252,18 @@ export function HardwarePowerPage({
   const [tipIndex, setTipIndex] = useState<number | null>(null);
   const [tipPos, setTipPos] = useState({ left: 8, top: 8 });
   const chartScrollRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = chartScrollRef.current;
+    if (!el) return;
+    const update = () => setContainerWidth(el.clientWidth);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const price = parsePrice(priceRaw);
 
@@ -489,7 +502,11 @@ export function HardwarePowerPage({
   }
 
   const n = buckets.length;
-  const chartWidth = Math.max(680, PLOT_LEFT + n * COL_W);
+  const minPlotWidth = PLOT_LEFT + 8 + n * 8;
+  const chartWidth = containerWidth > 0
+    ? Math.max(containerWidth, minPlotWidth)
+    : Math.max(680, PLOT_LEFT + n * COL_W);
+  const colWidth = (chartWidth - PLOT_LEFT - 8) / Math.max(1, n);
   const rangeKey =
     mode.kind === "quick"
       ? mode.id
@@ -516,7 +533,7 @@ export function HardwarePowerPage({
         ),
       ),
   );
-  const x = (i: number) => PLOT_LEFT + i * COL_W + COL_W / 2;
+  const x = (i: number) => PLOT_LEFT + i * colWidth + colWidth / 2;
   const y = (w: number) => PLOT_TOP + PLOT_H - (PLOT_H * w) / yMax;
   const baseline = PLOT_TOP + PLOT_H;
 
@@ -928,26 +945,6 @@ export function HardwarePowerPage({
                     role="img"
                     aria-label={`${rangeSub}功率趋势图：CPU、GPU、整机三条折线`}
                   >
-                    <defs>
-                      <linearGradient
-                        id="power-area-fill"
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop
-                          offset="0%"
-                          style={{ stopColor: "var(--accent-primary)" }}
-                          stopOpacity="0.22"
-                        />
-                        <stop
-                          offset="100%"
-                          style={{ stopColor: "var(--accent-primary)" }}
-                          stopOpacity="0.01"
-                        />
-                      </linearGradient>
-                    </defs>
                     {[1, 0.5, 0].map((ratio) => (
                       <line
                         key={ratio}
@@ -958,13 +955,6 @@ export function HardwarePowerPage({
                         y2={PLOT_TOP + PLOT_H * (1 - ratio)}
                       />
                     ))}
-                  <path
-                    ref={areaRef}
-                    className="power-area"
-                    d={areaD(buckets.map((b) => b.machine), x, y, baseline)}
-                    fill="url(#power-area-fill)"
-                    stroke="none"
-                  />
                   {POWER_SERIES.map((s) => (
                     <path
                       key={s.key === "machine" ? `machine-${rangeKey}` : s.key}
@@ -1003,7 +993,7 @@ export function HardwarePowerPage({
                       }}
                     >
                       {tipIndex === i && (
-                        <span className="chart-tooltip" style={tipPos}>
+                        <ChartTooltip position={tipPos}>
                           <b>
                             {formatClock(b.startMs, bucketHasSeconds)} →{" "}
                             {formatClock(b.endMs, bucketHasSeconds)}
@@ -1022,7 +1012,7 @@ export function HardwarePowerPage({
                             {b.count} 个采样（每 {formatDuration(stepMs)}）·{" "}
                             {live ? "实时采集 · Prometheus" : usingDemo ? "演示数据，尚未接入" : "采集源不可达"}
                           </span>
-                        </span>
+                        </ChartTooltip>
                       )}
                     </button>
                   ))}

@@ -64,6 +64,18 @@ function flattenTaskTimings(snap: SessionSnapshot): TaskTiming[] {
   ];
 }
 
+const SESSION_TAB_KEY = "token-analyser:session-tab";
+
+function readSessionTabPref(): "perf" | "turns" | "tree" {
+  try {
+    const raw = window.localStorage.getItem(SESSION_TAB_KEY);
+    if (raw === "perf" || raw === "turns" || raw === "tree") return raw;
+  } catch {
+    // Ignore storage errors.
+  }
+  return "turns";
+}
+
 export function SessionView({
   snapshot,
   selectedNodeId,
@@ -77,13 +89,38 @@ export function SessionView({
   const [highlightTurnId, setHighlightTurnId] = useState<string | null>(null);
   const [highlightNonce, setHighlightNonce] = useState(0);
   const [contextExpanded, setContextExpanded] = useState(false);
-  const [activeTab, setActiveTab] = useState<"perf" | "turns" | "tree">("perf");
+  const [activeTab, setActiveTab] = useState<"perf" | "turns" | "tree">(readSessionTabPref);
+  const [copiedField, setCopiedField] = useState<"cwd" | "id" | null>(null);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const contextRef = useRef<HTMLDivElement>(null);
+
+  function flashCopied(field: "cwd" | "id") {
+    setCopiedField(field);
+    if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = undefined;
+      setCopiedField(null);
+    }, 1500);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  function handleTabChange(next: "perf" | "turns" | "tree") {
+    setActiveTab(next);
+    try {
+      window.localStorage.setItem(SESSION_TAB_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 
   useEffect(() => {
     setHighlightTurnId(null);
     setContextExpanded(false);
-    setActiveTab("perf");
   }, [snapshot.id]);
 
   useEffect(() => {
@@ -232,35 +269,35 @@ export function SessionView({
               {snapshot.cwd && (
                 <button
                   type="button"
-                  className="session-project-path"
+                  className={`session-project-path${copiedField === "cwd" ? " is-copied" : ""}`}
                   title={`点击拷贝项目路径：${snapshot.cwd}`}
                   onClick={() => {
                     if (navigator.clipboard?.writeText) {
                       void navigator.clipboard.writeText(snapshot.cwd!).catch(() => {});
                     }
-                    onNotify?.(`已拷贝项目路径：${snapshot.cwd}`);
+                    flashCopied("cwd");
                   }}
                 >
                   <Icon name="folder" />
                   <span className="mono session-project-value">{snapshot.cwd}</span>
-                  <Icon name="copy" className="session-project-copy" />
+                  <Icon name={copiedField === "cwd" ? "check" : "copy"} className="session-project-copy" />
                 </button>
               )}
             </div>
           </div>
           <button
             type="button"
-            className="btn btn-sm session-reference"
-            title={snapshot.id}
+            className={`btn btn-sm session-reference${copiedField === "id" ? " is-copied" : ""}`}
+            title={copiedField === "id" ? "已复制会话 ID" : snapshot.id}
             onClick={() => {
               if (navigator.clipboard?.writeText) {
                 void navigator.clipboard.writeText(snapshot.id).catch(() => {});
               }
-              onNotify?.(`已复制会话 ID：${snapshot.id}`);
+              flashCopied("id");
             }}
           >
-            <Icon name="copy" />
-            <span className="mono od-truncate">{snapshot.id}</span>
+            <Icon name={copiedField === "id" ? "check" : "copy"} />
+            <span className="mono od-truncate">{copiedField === "id" ? "已复制 ID" : snapshot.id}</span>
           </button>
         </div>
 
@@ -387,16 +424,16 @@ export function SessionView({
 
       <Tabs
         value={activeTab}
-        onValueChange={(value) => setActiveTab(value as "perf" | "turns" | "tree")}
+        onValueChange={(value) => handleTabChange(value as "perf" | "turns" | "tree")}
         className="session-data-tabs"
       >
         <div className="session-tabs-bar">
           <TabsList className="session-tabs-list" aria-label="会话数据展示">
-            <TabsTrigger value="perf" className="session-tab-trigger">
-              性能
-            </TabsTrigger>
             <TabsTrigger value="turns" className="session-tab-trigger">
               轮次详情 ({turnIds ? turnIds.size : turns.length})
+            </TabsTrigger>
+            <TabsTrigger value="perf" className="session-tab-trigger">
+              性能
             </TabsTrigger>
             <TabsTrigger value="tree" className="session-tab-trigger">
               成本树

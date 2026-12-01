@@ -14,12 +14,14 @@ export function PriceSheet({
   open,
   reloadKey,
   onUpdate,
+  onClose,
   updating,
   status,
 }: {
   open: boolean;
   reloadKey: number;
   onUpdate: () => void;
+  onClose?: () => void;
   updating: boolean;
   status?: ReactNode;
 }) {
@@ -84,12 +86,26 @@ export function PriceSheet({
     }
   }
 
+  useEffect(() => {
+    if (!open || !onClose) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (query) {
+        setQuery("");
+        return;
+      }
+      onClose?.();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose, query]);
+
   if (!open) return null;
 
   return (
     <section className="price-sheet" id="price-sheet">
       <div className="price-sheet-toolbar">
-        <h2 className="price-sheet-title">模型价格表 (PriceSheet)</h2>
+        <h2 className="price-sheet-title">模型价格表</h2>
         <input
           className="price-sheet-search"
           type="search"
@@ -100,12 +116,25 @@ export function PriceSheet({
         />
         <p className="price-sheet-count">
           {state === "ready"
-            ? `${rowCount} 个模型 · 单价为每百万 token (USD)`
+            ? `${rowCount} 个模型 · 每百万 token (USD)`
             : "正在读取本地价格表"}
         </p>
-        <Button emphasis="solid" intent="brand" className="price-sheet-update-btn" onClick={onUpdate} busy={updating}>
-          <Icon name="refresh" /> 更新模型价格
-        </Button>
+        <div className="price-sheet-actions">
+          <Button emphasis="solid" intent="brand" className="price-sheet-update-btn" onClick={onUpdate} busy={updating}>
+            <Icon name="refresh" /> 更新价格
+          </Button>
+          {onClose && (
+            <button
+              type="button"
+              className="price-sheet-close-btn"
+              aria-label="关闭模型价格表"
+              title="关闭 (Esc)"
+              onClick={onClose}
+            >
+              <Icon name="close" />
+            </button>
+          )}
+        </div>
       </div>
       {status && <div className="app-notice">{status}</div>}
 

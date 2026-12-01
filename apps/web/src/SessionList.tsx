@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionListItem } from "./api";
 import { MixBar } from "./MixBar";
 import {
   activityTimestamp,
   cacheHitRatio,
+  costValue,
   formatCompactTokens,
   formatCostTokens,
   sourceLabel,
@@ -37,8 +38,37 @@ import { LegacyBadge as Badge } from "@/components/ui/legacy-badge";
 import { sourceColor, sourceEmptyCopy, type SessionSourceFilter } from "./session-source";
 
 const EMPTY_RANGE_COPY = "该时间范围内没有会话";
+const SESSION_SORT_KEY = "token-analyser:session-sort";
 
+type SessionSortMode = "recent" | "cost" | "waste";
 type ContextBucketId = "tools" | "skills";
+
+function readSortPref(): SessionSortMode {
+  try {
+    const raw = window.localStorage.getItem(SESSION_SORT_KEY);
+    if (raw === "recent" || raw === "cost" || raw === "waste") return raw;
+  } catch {
+    // Ignore storage errors.
+  }
+  return "recent";
+}
+
+function dateGroupLabel(iso: string | null, nowMs: number): string {
+  if (!iso) return "更早";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "更早";
+  const nowDate = new Date(nowMs);
+  const startOfToday = new Date(
+    nowDate.getFullYear(),
+    nowDate.getMonth(),
+    nowDate.getDate(),
+  ).getTime();
+  const dayMs = 86_400_000;
+  if (ts >= startOfToday) return "今天";
+  if (ts >= startOfToday - dayMs) return "昨天";
+  if (ts >= startOfToday - 7 * dayMs) return "近 7 天";
+  return "更早";
+}
 
 type Props = {
   source: SessionSourceFilter;
@@ -119,6 +149,7 @@ export function SessionList({
   const now = useNow();
   const [initialListState] = useState(readSessionListState);
   const [query, setQuery] = useState(initialListState.query);
+  const [sortMode, setSortMode] = useState<SessionSortMode>(readSortPref);
   const [dragging, setDragging] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [limit, setLimit] = useState(initialListState.limit);
@@ -134,6 +165,15 @@ export function SessionList({
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<SessionContextMenuState | null>(null);
   const listIdentity = useMemo(() => sessionListIdentity(sessions), [sessions]);
+
+  function handleSortChange(next: SessionSortMode) {
+    setSortMode(next);
+    try {
+      window.localStorage.setItem(SESSION_SORT_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -176,13 +216,25 @@ export function SessionList({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return sessions;
-    return sessions.filter((s) =>
-      [s.id, s.nickname, s.cwd, s.model, s.effort, sourceLabel(s.source)]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(q)),
-    );
-  }, [sessions, query]);
+    const matched = q
+      ? sessions.filter((s) =>
+          [s.id, s.nickname, s.cwd, s.model, s.effort, sourceLabel(s.source)]
+            .filter(Boolean)
+            .some((value) => String(value).toLowerCase().includes(q)),
+        )
+      : sessions;
+    if (sortMode === "recent") return matched;
+    return [...matched].sort((a, b) => {
+      if (sortMode === "cost") {
+        const av = costValue(a.cost, unit) ?? a.cost.raw;
+        const bv = costValue(b.cost, unit) ?? b.cost.raw;
+        return bv - av;
+      }
+      const av = costValue(a.waste, unit) ?? a.waste.raw;
+      const bv = costValue(b.waste, unit) ?? b.waste.raw;
+      return bv - av;
+    });
+  }, [sessions, query, sortMode, unit]);
 
   const previousQuery = useRef(query);
   useEffect(() => {
@@ -216,6 +268,50 @@ export function SessionList({
   }, [listIdentity, filtered, selectedId]);
 
   const page = visibleSessions(filtered, limit);
+
+  function stepSelection(direction: "ArrowDown" | "ArrowUp", focusButton = true) {
+    if (filtered.length === 0) return;
+    const index = filtered.findIndex((s) => s.id === selectedId);
+    const nextIndex = nextSessionIndex(filtered.length, index, direction);
+    const next = nextIndex >= 0 ? filtered[nextIndex] : undefined;
+    if (!next) return;
+    const needed = filtered.findIndex((s) => s.id === next.id) + 1;
+    if (needed > limit) setLimit(nextSessionLimit(limit, filtered.length));
+    onSelect(next.id);
+    requestAnimationFrame(() => {
+      const button = listRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-session-index="${nextIndex}"]`,
+      );
+      if (focusButton) button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  const stepRef = useRef(stepSelection);
+  stepRef.current = stepSelection;
+
+  // Global J / K navigation across the session list when not typing in an input.
+  useEffect(() => {
+    function onWindowKey(e: KeyboardEvent) {
+      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      const inEditable =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable);
+      if (inEditable) return;
+      if (e.key === "j" || e.key === "J") {
+        e.preventDefault();
+        stepRef.current("ArrowDown", false);
+      } else if (e.key === "k" || e.key === "K") {
+        e.preventDefault();
+        stepRef.current("ArrowUp", false);
+      }
+    }
+    window.addEventListener("keydown", onWindowKey);
+    return () => window.removeEventListener("keydown", onWindowKey);
+  }, []);
 
   function importFile(file: File) {
     if (importing) return;
@@ -252,26 +348,10 @@ export function SessionList({
     }
     if (filtered.length === 0) return;
     e.preventDefault();
-    const index = filtered.findIndex((s) => s.id === selectedId);
-    const nextIndex = nextSessionIndex(
-      filtered.length,
-      index,
-      e.key === "ArrowDown" ? "ArrowDown" : "ArrowUp",
-    );
-    const next = nextIndex >= 0 ? filtered[nextIndex] : undefined;
-    if (next) {
-      const needed = filtered.findIndex((s) => s.id === next.id) + 1;
-      if (needed > limit) setLimit(nextSessionLimit(limit, filtered.length));
-      onSelect(next.id);
-      requestAnimationFrame(() => {
-        const button = listRef.current?.querySelector<HTMLButtonElement>(
-          `button[data-session-index="${nextIndex}"]`,
-        );
-        button?.focus({ preventScroll: true });
-        button?.scrollIntoView({ block: "nearest" });
-      });
-    }
+    stepSelection(e.key === "ArrowDown" ? "ArrowDown" : "ArrowUp", true);
   }
+
+  let lastGroup: string | null = null;
 
   return (
     <aside
@@ -300,30 +380,29 @@ export function SessionList({
         });
       }}
     >
+      {dragging && (
+        <div className="session-drop-overlay" aria-hidden="true">
+          <Icon name="upload" />
+          <span>放开以导入 .jsonl 文件</span>
+        </div>
+      )}
       <div className="sessions-tools">
-        {totalCount > 0 && (
-          <SearchField id="session-search" value={query} onChange={setQuery} />
-        )}
-        <div
-          id="jsonl-dropzone"
-          className={`dropzone import-actions${dragging ? " is-dragover active" : ""}`}
-          aria-busy={importing || undefined}
-          title="单文件 · 最大 256 MiB · 仅在本机处理"
-        >
-          <div className="dropzone-info">
-            <Icon name="upload" />
-            <span className="od-truncate">
-              {dragging ? "放开以导入" : "拖入 JSONL 日志实时解析"}
-            </span>
-          </div>
+        <div className="sessions-search-row">
+          {totalCount > 0 && (
+            <SearchField id="session-search" value={query} onChange={setQuery} />
+          )}
           <Button
+            className="session-import-btn"
             busy={importing}
+            title="导入本地 .jsonl 会话日志（或直接拖入列表）"
+            aria-label="导入会话文件"
             aria-describedby={
               visibleImportError ? "import-error" : "import-feedback"
             }
             onClick={() => fileInputRef.current?.click()}
           >
-            选择文件
+            <Icon name="upload" />
+            <span>导入</span>
           </Button>
           <input
             ref={fileInputRef}
@@ -474,14 +553,35 @@ export function SessionList({
         <>
           <div className="sessions-list-meta" role="status">
             <span>
-              共 <strong className="mono">{filtered.length}</strong>
-              {filtered.length !== totalCount ? ` / ${totalCount}` : ""} 条会话
+              <strong className="mono">{filtered.length}</strong>
+              {filtered.length !== totalCount ? ` / ${totalCount}` : ""} 条
             </span>
-            <span>计量：{unit === "tokens" ? "Tokens" : unit === "credits" ? "Credits" : "USD"}</span>
+            <div className="session-sort-group" role="group" aria-label="会话排序">
+              {(
+                [
+                  ["recent", "最近"],
+                  ["cost", "最费"],
+                  ["waste", "可优化"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={sortMode === id ? "is-active" : ""}
+                  aria-pressed={sortMode === id}
+                  onClick={() => handleSortChange(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           <ul>
             {page.map((s, index) => {
               const activity = activityTimestamp(s);
+              const group = sortMode === "recent" ? dateGroupLabel(activity, now) : null;
+              const showGroupHeader = group != null && group !== lastGroup;
+              if (group != null) lastGroup = group;
               const tokenWaste = wasteShare(s.waste, s.cost, "tokens");
               const unitWaste = wasteShare(s.waste, s.cost, unit);
               const hit = cacheHitRatio(s.cost);
@@ -491,162 +591,168 @@ export function SessionList({
               const pCache = ((100 * s.cost.cached_input) / totalTok).toFixed(1);
               const pOut = ((100 * s.cost.output) / totalTok).toFixed(1);
               return (
-                <li
-                  key={s.id}
-                  className={[
-                    selectedId === s.id ? "selected" : "",
-                    s.parse_error ? "parse-error" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  <Panel
-                    className="session-card"
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      const maxX = Math.max(8, window.innerWidth - 220);
-                      const maxY = Math.max(8, window.innerHeight - 140);
-                      setContextMenu({
-                        session: s,
-                        x: Math.max(8, Math.min(event.clientX, maxX)),
-                        y: Math.max(8, Math.min(event.clientY, maxY)),
-                      });
-                    }}
+                <Fragment key={s.id}>
+                  {showGroupHeader && (
+                    <li className="session-group-header" aria-hidden="true">
+                      {group}
+                    </li>
+                  )}
+                  <li
+                    className={[
+                      selectedId === s.id ? "selected" : "",
+                      s.parse_error ? "parse-error" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                   >
-                    <BareButton
-                      type="button"
-                      className="session-main"
-                      aria-pressed={selectedId === s.id}
-                      data-session-index={index}
-                      onClick={() => onSelect(s.id)}
+                    <Panel
+                      className="session-card"
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        const maxX = Math.max(8, window.innerWidth - 220);
+                        const maxY = Math.max(8, window.innerHeight - 140);
+                        setContextMenu({
+                          session: s,
+                          x: Math.max(8, Math.min(event.clientX, maxX)),
+                          y: Math.max(8, Math.min(event.clientY, maxY)),
+                        });
+                      }}
                     >
-                      <div className="session-card-top">
-                        <span className="session-card-badges">
-                          <span className="source-pill">
-                            <span
-                              className="source-dot"
-                              style={{ background: srcColor }}
-                              aria-hidden="true"
-                            />
-                            <span>{sourceLabel(s.source)}</span>
-                          </span>
-                          {s.live && <Badge variant="outline" className="badge live">LIVE</Badge>}
-                          {s.parentId && <Badge variant="outline" className="badge child">子会话</Badge>}
-                          {s.ledger_warning && <Badge variant="outline" className="badge warn">账本</Badge>}
-                        </span>
-                        <span className="session-time" title={formatAbsoluteTime(activity)}>
-                          {formatRelativeTime(activity, now)}
-                        </span>
-                      </div>
-                      <div className="session-card-title session-id" title={s.id}>
-                        {s.nickname ?? s.id}
-                      </div>
-                      <div
-                        className="session-card-sub"
-                        title={[s.cwd, s.model, s.effort].filter(Boolean).join(" · ")}
+                      <BareButton
+                        type="button"
+                        className="session-main"
+                        aria-pressed={selectedId === s.id}
+                        data-session-index={index}
+                        onClick={() => onSelect(s.id)}
                       >
-                        {[s.cwd?.split(/[\\/]/).filter(Boolean).pop(), s.model]
-                          .filter(Boolean)
-                          .join(" · ") || "—"}
-                      </div>
-                      <div className="session-card-stats">
-                        <span className="session-cost" title={formatCostTitle(s.cost, unit)}>
-                          {unit === "tokens"
-                            ? `${formatCostTokens(s.cost)} tokens`
-                            : formatCost(s.cost, unit)}
-                        </span>
-                        <span className="od-row" style={{ "--od-gap": "6px" } as React.CSSProperties}>
-                          {hit != null && (
-                            <span className="session-cache" title="已缓存输入 ÷ 全部输入">
-                              缓存 {formatPercent(100 * hit)}
+                        <div className="session-card-top">
+                          <span className="session-card-badges">
+                            <span className="source-pill">
+                              <span
+                                className="source-dot"
+                                style={{ background: srcColor }}
+                                aria-hidden="true"
+                              />
+                              <span>{sourceLabel(s.source)}</span>
                             </span>
-                          )}
-                          {(s.waste.raw > 0 || selectedId === s.id) && (
-                            <span
-                              className="cs-tag cs-tag--warn waste-share"
-                              title={formatCostTitle(s.waste, unit)}
-                            >
-                              可优化 {unitWaste}
-                              {unit !== "tokens" && unitWaste !== tokenWaste ? ` · ${tokenWaste}` : ""}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      {s.cost.raw > 0 && (
-                        <>
-                          <div className="mini-token-bar waste-bar" aria-hidden="true">
-                            <span style={{ width: `${pIn}%`, background: "var(--color-input)" }} />
-                            <span style={{ width: `${pCache}%`, background: "var(--color-cache)" }} />
-                            <span style={{ width: `${pOut}%`, background: "var(--color-output)" }} />
-                          </div>
-                          <MixBar
-                            className="visually-hidden"
-                            label="Token 构成"
-                            segments={[
-                              { key: "cached", label: "已缓存", value: s.cost.cached_input, className: "cached" },
-                              { key: "uncached", label: "未缓存", value: s.cost.uncached_input, className: "uncached" },
-                              { key: "output", label: "输出", value: s.cost.output, className: "output" },
-                            ]}
-                          />
-                        </>
-                      )}
-                      {s.cost.unmeasured ? (
-                        <span className="session-meta" title={usageNote(s.cost)}>
-                          用量未记录 · {s.cost.unmeasured} 次调用
-                        </span>
-                      ) : null}
-                      {(s.unpricedRaw ?? 0) > 0 && (
-                        <div className="session-meta">{unpricedNote(s.unpricedRaw ?? 0)}</div>
-                      )}
-                      {s.parse_error && s.parse_error_message != null && (
+                            {s.live && <Badge variant="outline" className="badge live">LIVE</Badge>}
+                            {s.parentId && <Badge variant="outline" className="badge child">子会话</Badge>}
+                            {s.ledger_warning && <Badge variant="outline" className="badge warn">账本</Badge>}
+                          </span>
+                          <span className="session-time" title={formatAbsoluteTime(activity)}>
+                            {formatRelativeTime(activity, now)}
+                          </span>
+                        </div>
+                        <div className="session-card-title session-id" title={s.id}>
+                          {s.nickname ?? s.id}
+                        </div>
                         <div
-                          className="session-meta parse-error-detail"
-                          title={`offset ${s.parse_error_offset}: ${s.parse_error_message}`}
+                          className="session-card-sub"
+                          title={[s.cwd, s.model, s.effort].filter(Boolean).join(" · ")}
                         >
-                          offset {s.parse_error_offset}: {s.parse_error_message}
+                          {[s.cwd?.split(/[\\/]/).filter(Boolean).pop(), s.model]
+                            .filter(Boolean)
+                            .join(" · ") || "—"}
+                        </div>
+                        <div className="session-card-stats">
+                          <span className="session-cost" title={formatCostTitle(s.cost, unit)}>
+                            {unit === "tokens"
+                              ? `${formatCostTokens(s.cost)} tokens`
+                              : formatCost(s.cost, unit)}
+                          </span>
+                          <span className="od-row" style={{ "--od-gap": "6px" } as React.CSSProperties}>
+                            {hit != null && (
+                              <span className="session-cache" title="已缓存输入 ÷ 全部输入">
+                                缓存 {formatPercent(100 * hit)}
+                              </span>
+                            )}
+                            {(s.waste.raw > 0 || selectedId === s.id) && (
+                              <span
+                                className="cs-tag cs-tag--warn waste-share"
+                                title={formatCostTitle(s.waste, unit)}
+                              >
+                                可优化 {unitWaste}
+                                {unit !== "tokens" && unitWaste !== tokenWaste ? ` · ${tokenWaste}` : ""}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        {s.cost.raw > 0 && (
+                          <>
+                            <div className="mini-token-bar waste-bar" aria-hidden="true">
+                              <span style={{ width: `${pIn}%`, background: "var(--color-input)" }} />
+                              <span style={{ width: `${pCache}%`, background: "var(--color-cache)" }} />
+                              <span style={{ width: `${pOut}%`, background: "var(--color-output)" }} />
+                            </div>
+                            <MixBar
+                              className="visually-hidden"
+                              label="Token 构成"
+                              segments={[
+                                { key: "cached", label: "已缓存", value: s.cost.cached_input, className: "cached" },
+                                { key: "uncached", label: "未缓存", value: s.cost.uncached_input, className: "uncached" },
+                                { key: "output", label: "输出", value: s.cost.output, className: "output" },
+                              ]}
+                            />
+                          </>
+                        )}
+                        {s.cost.unmeasured ? (
+                          <span className="session-meta" title={usageNote(s.cost)}>
+                            用量未记录 · {s.cost.unmeasured} 次调用
+                          </span>
+                        ) : null}
+                        {(s.unpricedRaw ?? 0) > 0 && (
+                          <div className="session-meta">{unpricedNote(s.unpricedRaw ?? 0)}</div>
+                        )}
+                        {s.parse_error && s.parse_error_message != null && (
+                          <div
+                            className="session-meta parse-error-detail"
+                            title={`offset ${s.parse_error_offset}: ${s.parse_error_message}`}
+                          >
+                            offset {s.parse_error_offset}: {s.parse_error_message}
+                          </div>
+                        )}
+                      </BareButton>
+                      {selectedId === s.id && (
+                        <div className="session-context-meta">
+                          <BareButton
+                            type="button"
+                            className={
+                              selectedId === s.id && contextOpen === "skills"
+                                ? "active"
+                                : ""
+                            }
+                            aria-pressed={contextOpen === "skills"}
+                            onClick={() => onInspectContext(s.id, "skills")}
+                          >
+                            <Icon name="sparkles" />
+                            <span>
+                              技能 {formatCompactTokens(s.skillsChars ?? 0)}
+                              {(s.skillsCount ?? 0) > 0
+                                ? ` · ${s.skillsCount}`
+                                : ""}
+                            </span>
+                          </BareButton>
+                          <BareButton
+                            type="button"
+                            className={
+                              selectedId === s.id && contextOpen === "tools"
+                                ? "active"
+                                : ""
+                            }
+                            aria-pressed={contextOpen === "tools"}
+                            onClick={() => onInspectContext(s.id, "tools")}
+                          >
+                            <Icon name="wrench" />
+                            <span>
+                              工具 {formatCompactTokens(s.toolsChars ?? 0)}
+                              {(s.toolsCount ?? 0) > 0 ? ` · ${s.toolsCount}` : ""}
+                            </span>
+                          </BareButton>
                         </div>
                       )}
-                    </BareButton>
-                    {selectedId === s.id && (
-                      <div className="session-context-meta">
-                        <BareButton
-                          type="button"
-                          className={
-                            selectedId === s.id && contextOpen === "skills"
-                              ? "active"
-                              : ""
-                          }
-                          aria-pressed={contextOpen === "skills"}
-                          onClick={() => onInspectContext(s.id, "skills")}
-                        >
-                          <Icon name="sparkles" />
-                          <span>
-                            技能 {formatCompactTokens(s.skillsChars ?? 0)}
-                            {(s.skillsCount ?? 0) > 0
-                              ? ` · ${s.skillsCount}`
-                              : ""}
-                          </span>
-                        </BareButton>
-                        <BareButton
-                          type="button"
-                          className={
-                            selectedId === s.id && contextOpen === "tools"
-                              ? "active"
-                              : ""
-                          }
-                          aria-pressed={contextOpen === "tools"}
-                          onClick={() => onInspectContext(s.id, "tools")}
-                        >
-                          <Icon name="wrench" />
-                          <span>
-                            工具 {formatCompactTokens(s.toolsChars ?? 0)}
-                            {(s.toolsCount ?? 0) > 0 ? ` · ${s.toolsCount}` : ""}
-                          </span>
-                        </BareButton>
-                      </div>
-                    )}
-                  </Panel>
-                </li>
+                    </Panel>
+                  </li>
+                </Fragment>
               );
             })}
           </ul>

@@ -31,12 +31,13 @@ export function SourceSwitcher({
         {SESSION_SOURCES.map((item) => {
           const active = source === item.id;
           const count = loaded ? counts[item.id] : null;
+          const empty = loaded && item.id !== "all" && count === 0 && !active;
           return (
             <button
               key={item.id}
               type="button"
               data-source={item.id}
-              className={`source-chip${active ? " is-active" : ""}`}
+              className={`source-chip${active ? " is-active" : ""}${empty ? " is-empty" : ""}`}
               aria-pressed={active}
               title={`${item.label} · 全部时间已发现 ${count ?? "—"} 个会话`}
               onClick={() => onChange(item.id)}

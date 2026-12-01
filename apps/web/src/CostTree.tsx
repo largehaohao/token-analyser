@@ -86,6 +86,9 @@ function TreeRow({
         className={`tree-row${selected ? " selected" : ""}${muted ? " muted" : ""}`}
         aria-pressed={selected}
         onClick={() => onSelect(node.id)}
+        onDoubleClick={() => {
+          if (hasChildren) onToggle(node.id);
+        }}
       >
         <span className="tree-prefix">
           {prefix}
@@ -193,12 +196,32 @@ export function CostTree({ tree, selectedNodeId, onSelect }: Props) {
   }
 
   const emptyBranchCount = countEmptyBranches(tree);
+  const expandableIds: string[] = [];
+  (function collect(node: TreeNode) {
+    if (node.children.length > 0) {
+      expandableIds.push(node.id);
+      for (const child of node.children) collect(child);
+    }
+  })(tree);
+  const allExpanded = expandableIds.every((id) => openIds.has(id));
 
   return (
     <Panel className="cost-tree chart-card">
       <div className="cost-tree-head">
         <h3>费用树</h3>
-        <span className="cost-tree-pill">按行为归类</span>
+        {expandableIds.length > 1 ? (
+          <div className="cost-tree-actions">
+            <button
+              type="button"
+              className="cost-tree-action-btn"
+              onClick={() => setOpenIds(allExpanded ? new Set([tree.id]) : new Set(expandableIds))}
+            >
+              {allExpanded ? "全部折叠" : "全部展开"}
+            </button>
+          </div>
+        ) : (
+          <span className="cost-tree-pill">按行为归类</span>
+        )}
       </div>
       <div className="cost-tree-rows">
         <TreeRow

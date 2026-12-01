@@ -25,7 +25,6 @@ import {
   GaugeIcon,
   InfoIcon,
   LayersIcon,
-  LayoutGridIcon,
   MoonIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -35,7 +34,6 @@ import {
   ServerIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
-  SparklesIcon,
   SunIcon,
   ThermometerIcon,
   Trash2Icon,
@@ -126,7 +124,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   activity: ActivityIcon,
   sliders: SlidersHorizontalIcon,
   wrench: WrenchIcon,
-  sparkles: SparklesIcon,
+  sparkles: LayersIcon,
   cpu: CpuIcon,
 };
 
@@ -158,8 +156,8 @@ export function LedgerMark() {
     >
       <path
         d="M3 12.2 6.8 5.2l3.8 7.6L15 5.8"
-        stroke="#ffffff"
-        strokeWidth="2.1"
+        stroke="currentColor"
+        strokeWidth="1.9"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -491,7 +489,7 @@ export function SearchField({
         autoComplete="off"
         spellCheck={false}
         placeholder="搜索会话、目录或模型"
-        aria-keyshortcuts="Control+k Meta+k"
+        aria-keyshortcuts="/ Control+k Meta+k"
         onCompositionStart={() => {
           composing.current = true;
         }}
@@ -507,7 +505,8 @@ export function SearchField({
           if (composing.current || event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.preventDefault();
-            clear();
+            if (draft) clear();
+            else inputRef.current?.blur();
           }
         }}
       />
@@ -521,7 +520,7 @@ export function SearchField({
           <Icon name="close" />
         </Button>
       ) : (
-        <kbd className="search-kbd" aria-hidden="true">⌘K</kbd>
+        <kbd className="search-kbd" aria-hidden="true">/</kbd>
       )}
     </form>
   );

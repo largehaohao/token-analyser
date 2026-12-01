@@ -40,6 +40,17 @@ import { LegacyBadge as Badge } from "@/components/ui/legacy-badge";
 
 const POLL_MS = 2000;
 const HISTORY_SECONDS = 3600;
+const TEMPS_PERIOD_KEY = "token-analyser:temps-period";
+
+function readTempsPeriodPref(): TempPeriodId {
+  try {
+    const raw = Number(window.localStorage.getItem(TEMPS_PERIOD_KEY));
+    if (TEMP_PERIODS.some((item) => item.id === raw)) return raw as TempPeriodId;
+  } catch {
+    // Ignore storage errors.
+  }
+  return 3600;
+}
 /** 实时柱状读数与历史曲线共用同一个温度刻度顶，方便上下对照。 */
 const TEMP_SCALE_TOP = 110;
 
@@ -313,7 +324,7 @@ export function SystemTemperaturePage({
   const [historySettled, setHistorySettled] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [pollSettled, setPollSettled] = useState(false);
-  const [period, setPeriod] = useState<TempPeriodId>(3600);
+  const [period, setPeriod] = useState<TempPeriodId>(readTempsPeriodPref);
   const [clock, setClock] = useState(() => Date.now());
   const [palette, setPalette] = useState<ChartPalette>(FALLBACK_PALETTE);
   const [historyAttempt, setHistoryAttempt] = useState(0);
@@ -661,6 +672,11 @@ export function SystemTemperaturePage({
                 const next = Number(id);
                 if (TEMP_PERIODS.some((item) => item.id === next)) {
                   setPeriod(next as TempPeriodId);
+                  try {
+                    window.localStorage.setItem(TEMPS_PERIOD_KEY, String(next));
+                  } catch {
+                    // Ignore storage errors.
+                  }
                 }
               }}
             />
@@ -711,9 +727,6 @@ function GpuCard({
     >
       <header className="temps-card-head">
         <div className="temps-card-title">
-          <Badge variant="outline" className="temps-badge" aria-hidden="true">
-            {String(id + 1).padStart(2, "0")}
-          </Badge>
           <div>
             <h2>
               GPU {id}

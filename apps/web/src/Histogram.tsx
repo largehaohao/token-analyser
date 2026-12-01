@@ -156,12 +156,25 @@ export function Histogram({
       <div className="hist-axis" aria-hidden="true">
         {data.ticks.map((tick, index) => {
           const openEnd = index === data.ticks.length - 1 && tick.startsWith(">");
+          const keepAnchor =
+            !veryDense ||
+            index === 0 ||
+            index === data.ticks.length - 1 ||
+            tick === "100" ||
+            tick === "200" ||
+            tick === "300";
           return (
             <span
               key={`${tick}-${index}`}
-              className={openEnd ? "hist-tick hist-tick-open-end" : "hist-tick"}
+              className={[
+                "hist-tick",
+                openEnd ? "hist-tick-open-end" : "",
+                keepAnchor ? "is-anchor" : "is-muted-tick",
+              ]
+                .filter(Boolean)
+                .join(" ")}
             >
-              {tick}
+              {keepAnchor ? tick : ""}
             </span>
           );
         })}

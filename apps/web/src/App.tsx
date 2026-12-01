@@ -169,7 +169,19 @@ function AppShell() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
   const readonlyDialogRef = useRef<HTMLDialogElement>(null);
+  const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
   const lastDialogTriggerRef = useRef<HTMLElement | null>(null);
+  const shortcutActionsRef = useRef<{
+    goView: (next: View, tab?: HardwareTab) => void;
+    toggleSidebar: () => void;
+    toggleTheme: () => void;
+    refreshAll: () => void;
+  }>({
+    goView: () => {},
+    toggleSidebar: () => {},
+    toggleTheme: () => {},
+    refreshAll: () => {},
+  });
   const importInFlight = useRef(false);
   const importedSnapshot = useRef<SessionSnapshot | null>(null);
   const listRequest = useRef(0);
@@ -341,14 +353,59 @@ function AppShell() {
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         (target instanceof HTMLElement && target.isContentEditable);
-      const isSlash = e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !inEditable;
-      const isCmdK = e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !inEditable;
-      if (!isSlash && !isCmdK) return;
-      if (viewRef.current !== "sessions") return;
-      e.preventDefault();
-      setContextOpen(null);
-      setMobileSessionPane("list");
-      requestAnimationFrame(() => document.getElementById("session-search")?.focus());
+      if (inEditable) return;
+      const noMod = !e.metaKey && !e.ctrlKey && !e.altKey;
+      const isSlash = e.key === "/" && noMod;
+      const isCmdK = e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey;
+      if (isSlash || isCmdK) {
+        e.preventDefault();
+        const priceSearch = document.querySelector<HTMLInputElement>(".price-sheet-search");
+        if (viewRef.current === "overview" && priceSearch) {
+          priceSearch.focus();
+          priceSearch.select();
+          return;
+        }
+        if (viewRef.current !== "sessions") {
+          shortcutActionsRef.current.goView("sessions");
+        }
+        setContextOpen(null);
+        setMobileSessionPane("list");
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => document.getElementById("session-search")?.focus());
+        });
+        return;
+      }
+      if (!noMod) return;
+      const actions = shortcutActionsRef.current;
+      if (e.key === "1") {
+        e.preventDefault();
+        actions.goView("sessions");
+      } else if (e.key === "2") {
+        e.preventDefault();
+        actions.goView("overview");
+      } else if (e.key === "3") {
+        e.preventDefault();
+        actions.goView("hardware", "temps");
+      } else if (e.key === "4") {
+        e.preventDefault();
+        actions.goView("hardware", "power");
+      } else if (e.key === "[") {
+        e.preventDefault();
+        actions.toggleSidebar();
+      } else if (e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        actions.toggleTheme();
+      } else if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        actions.refreshAll();
+      } else if (e.key === "?") {
+        e.preventDefault();
+        const dialog = shortcutsDialogRef.current;
+        if (dialog && typeof dialog.showModal === "function") {
+          if (dialog.open) dialog.close();
+          else dialog.showModal();
+        }
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1088,6 +1145,33 @@ function AppShell() {
     });
   }
 
+  shortcutActionsRef.current = {
+    goView: (next, tab) => {
+      if (next === "sessions") {
+        openSessions();
+        return;
+      }
+      const targetTab = next === "hardware" ? (tab ?? hardwareTab) : undefined;
+      withViewTransition(() => {
+        pushSessionNavigation({
+          view: next,
+          selectedId,
+          range,
+          source,
+          environment,
+          ...(targetTab ? { hardwareTab: targetTab } : {}),
+        });
+        setDayFilter(null);
+        setBehavior(null);
+        if (targetTab) setHardwareTab(targetTab);
+        setView(next);
+      });
+    },
+    toggleSidebar,
+    toggleTheme,
+    refreshAll,
+  };
+
   useEffect(() => {
     const page =
       view === "overview"
@@ -1145,7 +1229,7 @@ function AppShell() {
             </div>
             <div className="od-field od-fill">
               <span className="brand-title">Token Analyser</span>
-              <span className="brand-subtitle">用量与硬件工作台</span>
+              <span className="brand-subtitle">本地账本</span>
             </div>
             <button
               type="button"
@@ -1223,12 +1307,26 @@ function AppShell() {
                 type="button"
                 className="theme-toggle-btn dock-refresh-btn"
                 aria-label="刷新"
-                title="刷新数据"
+                title="刷新数据 (R)"
                 disabled={refreshing}
                 onClick={refreshAll}
               >
                 <Icon name="refresh" className={refreshing ? "spinner" : ""} />
                 <span>刷新</span>
+              </button>
+              <button
+                type="button"
+                className="theme-toggle-btn dock-kbd-btn"
+                aria-label="键盘快捷键"
+                title="键盘快捷键 (?)"
+                onClick={() => {
+                  const dialog = shortcutsDialogRef.current;
+                  if (dialog && typeof dialog.showModal === "function" && !dialog.open) {
+                    dialog.showModal();
+                  }
+                }}
+              >
+                <kbd>?</kbd>
               </button>
             </div>
             <button
@@ -1271,32 +1369,29 @@ function AppShell() {
                   <LedgerMark />
                 </span>
                 <h1 className="page-title" tabIndex={-1}>{pageTitleText}</h1>
+                <span className="topbar-meta-divider" aria-hidden="true" />
+                <span className="page-meta-text mono">
+                  {view === "hardware"
+                    ? (hardwareTopMeta.hostPill ?? (environment === "local" ? "本机" : environmentLabel(environment)))
+                    : environment === "local"
+                      ? "本机"
+                      : environmentLabel(environment)}
+                </span>
                 {view === "overview" && (
-                  <span className="page-meta-pill">
-                    <Icon name="clock" />
-                    <span>{range === "all" ? "全部时间" : `近 ${rangeLabel}`}</span>
+                  <span className="page-meta-text">
+                    · {range === "all" ? "全部时间" : `近 ${rangeLabel}`}
                   </span>
                 )}
                 {view === "hardware" && hardwareTab === "temps" && (
-                  <span className="page-meta-pill">
-                    {hardwareTopMeta.devicePill ?? "2 × GPU + CPU"}
+                  <span className="page-meta-text">
+                    · {hardwareTopMeta.devicePill ?? "2 × GPU + CPU"}
                   </span>
                 )}
                 {view === "hardware" && hardwareTab === "power" && (
-                  <span className="page-meta-pill mono">
-                    {hardwareTopMeta.windowPill ?? "近 24 小时"}
+                  <span className="page-meta-text mono">
+                    · {hardwareTopMeta.windowPill ?? "近 24 小时"}
                   </span>
                 )}
-                <span className={`page-meta-pill mono${view === "overview" || view === "hardware" ? " is-brand" : ""}`}>
-                  <span className="meta-pill-dot" aria-hidden="true" />
-                  {view === "hardware"
-                    ? (hardwareTopMeta.hostPill ?? (environment === "local" ? "本机节点" : environmentLabel(environment)))
-                    : view === "sessions" && theme === "dark"
-                      ? `深色主题 · ${environment === "local" ? "本机节点" : environmentLabel(environment)}`
-                      : environment === "local"
-                        ? "本机节点"
-                        : environmentLabel(environment)}
-                </span>
               </div>
 
               <div className="mobile-utility-controls">
@@ -1346,26 +1441,15 @@ function AppShell() {
                     />
                     <UnitSwitcher />
                     {view === "overview" && (
-                      <>
-                        <Button
-                          className="topbar-outline-btn"
-                          aria-expanded={priceSheetOpen}
-                          aria-controls="price-sheet"
-                          onClick={() => setPriceSheetOpen((open) => !open)}
-                        >
-                          <Icon name="layers" />
-                          模型价格
-                        </Button>
-                        <Button
-                          emphasis="solid"
-                          intent="brand"
-                          className="topbar-cta-btn"
-                          onClick={() => openSessions()}
-                        >
-                          <span>查看会话</span>
-                          <Icon name="arrowUpRight" />
-                        </Button>
-                      </>
+                      <Button
+                        className="topbar-outline-btn"
+                        aria-expanded={priceSheetOpen}
+                        aria-controls="price-sheet"
+                        onClick={() => setPriceSheetOpen((open) => !open)}
+                      >
+                        <Icon name="layers" />
+                        模型价格
+                      </Button>
                     )}
                   </div>
                 ) : (
@@ -1755,12 +1839,6 @@ function AppShell() {
             </div>
           )}
         </div>
-        <footer className="app-footer">
-          <span>
-            <Icon name="shield" /> 本机只读解析
-          </span>
-          <span>不上传外部网络</span>
-        </footer>
         </div>
 
         <nav className="mobile-nav" aria-label="移动主导航">
@@ -1808,6 +1886,9 @@ function AppShell() {
           ref={readonlyDialogRef}
           className="od-dialog"
           aria-labelledby="readonly-dialog-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeReadonlyDialog();
+          }}
           onClose={() => {
             lastDialogTriggerRef.current?.focus();
           }}
@@ -1839,6 +1920,49 @@ function AppShell() {
           <div className="dialog-foot">
             <button type="button" className="btn btn-primary dialog-confirm-btn" onClick={closeReadonlyDialog}>
               知道了
+            </button>
+          </div>
+        </dialog>
+
+        <dialog
+          ref={shortcutsDialogRef}
+          className="od-dialog"
+          aria-labelledby="shortcuts-dialog-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) shortcutsDialogRef.current?.close();
+          }}
+        >
+          <div className="dialog-head">
+            <div className="dialog-title-wrap">
+              <h2 className="cs-card-title" id="shortcuts-dialog-title">键盘快捷键</h2>
+            </div>
+            <button
+              type="button"
+              className="dialog-close-btn"
+              aria-label="关闭弹窗"
+              onClick={() => shortcutsDialogRef.current?.close()}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+          <div className="dialog-body">
+            <dl className="shortcut-list">
+              <div><dt><kbd>1</kbd> – <kbd>4</kbd></dt><dd>切换会话明细 / 成本总览 / 温度 / 用电</dd></div>
+              <div><dt><kbd>/</kbd> 或 <kbd>⌘K</kbd></dt><dd>聚焦会话搜索</dd></div>
+              <div><dt><kbd>J</kbd> / <kbd>K</kbd></dt><dd>在会话列表中上下切换</dd></div>
+              <div><dt><kbd>[</kbd></dt><dd>收起或展开侧边栏</dd></div>
+              <div><dt><kbd>R</kbd></dt><dd>刷新当前视图数据</dd></div>
+              <div><dt><kbd>T</kbd></dt><dd>切换浅色 / 深色主题</dd></div>
+              <div><dt><kbd>?</kbd></dt><dd>打开或关闭此快捷键说明</dd></div>
+            </dl>
+          </div>
+          <div className="dialog-foot">
+            <button
+              type="button"
+              className="btn btn-primary dialog-confirm-btn"
+              onClick={() => shortcutsDialogRef.current?.close()}
+            >
+              关闭
             </button>
           </div>
         </dialog>

@@ -118,19 +118,88 @@ export function WasteToggles({ snapshot, onUpdate }: Props) {
       });
   }
 
+  const enabledCount = TOGGLE_LABELS.filter(({ id }) => snapshot.toggles[id]).length;
+  const isDefault = TOGGLE_LABELS.every(
+    ({ id, onByDefault }) => snapshot.toggles[id] === onByDefault,
+  );
+
+  function handleResetDefaults(): void {
+    if (inFlight.current || isDefault) return;
+    inFlight.current = true;
+    const current = latest.current;
+    const defaultToggles = { ...current.toggles };
+    for (const { id, onByDefault } of TOGGLE_LABELS) {
+      defaultToggles[id] = onByDefault;
+    }
+    const optimistic = { ...current, toggles: defaultToggles };
+    latest.current = optimistic;
+    const revision = ++mutationRevision.current;
+    onUpdate(optimistic);
+    setPersistError(null);
+    setPending((count) => count + 1);
+
+    requestQueue.current = requestQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        try {
+          if (!mounted.current || latest.current.id !== current.id) return;
+          const updated = await patchToggles(current.id, optimistic.toggles);
+          if (
+            !mounted.current ||
+            latest.current.id !== current.id ||
+            mutationRevision.current !== revision
+          )
+            return;
+          latest.current = updated;
+          onUpdate(updated);
+          setPersistError(null);
+        } catch {
+          if (
+            !mounted.current ||
+            latest.current.id !== current.id ||
+            mutationRevision.current !== revision
+          )
+            return;
+          setPersistError("恢复默认规则失败，请重试。");
+        } finally {
+          inFlight.current = false;
+          if (mounted.current) {
+            setPending((count) => Math.max(0, count - 1));
+          }
+        }
+      });
+  }
+
   return (
     <Panel
       className="waste-toggles chart-card"
       aria-busy={pending > 0 || undefined}
     >
       <div className="toggle-head">
-        <h3>浪费开关</h3>
-        <span
-          className={pending > 0 ? "toggle-status saving" : "toggle-status"}
-          role="status"
-        >
-          {pending > 0 ? "正在保存…" : persistError ? "保存未确认" : "已保存"}
-        </span>
+        <div className="toggle-head-title">
+          <h3>浪费开关</h3>
+          <span className="toggle-count mono">
+            {enabledCount} / {TOGGLE_LABELS.length}
+          </span>
+        </div>
+        <div className="toggle-head-right">
+          {!isDefault && (
+            <button
+              type="button"
+              className="toggle-reset-btn"
+              disabled={pending > 0}
+              onClick={handleResetDefaults}
+            >
+              恢复默认
+            </button>
+          )}
+          <span
+            className={pending > 0 ? "toggle-status saving" : "toggle-status"}
+            role="status"
+          >
+            {pending > 0 ? "正在保存…" : persistError ? "保存未确认" : "已保存"}
+          </span>
+        </div>
       </div>
       <p className="chart-desc">
         浪费是轮次集合，同一轮只计一次。默认打开可避免的异常，不是所有贵的工作。

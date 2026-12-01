@@ -11,7 +11,7 @@ import {
   type CostUnit,
 } from "./format";
 import { useAnimatedNumber, useFlashOnChange } from "./motion";
-import { BareButton, Panel } from "./ui";
+import { BareButton, Icon, Panel } from "./ui";
 
 type Props = {
   overview: Overview;
@@ -79,7 +79,10 @@ export function LedgerStrip({
         className="ledger-item ledger-action"
         onClick={onOpenSessions}
       >
-        <span className="ledger-label">已分析会话 / 轮次</span>
+        <span className="ledger-label ledger-label-action">
+          <span>已分析会话 / 轮次</span>
+          <Icon name="arrowUpRight" className="ledger-action-icon" />
+        </span>
         <span className="ledger-value">
           {Math.round(animatedSessions ?? 0).toLocaleString()}
           <span className="ledger-unit">
