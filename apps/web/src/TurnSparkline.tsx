@@ -66,11 +66,22 @@ export function TurnSparkline({ turns }: Props) {
       onFocus={() => scrubTo(values.length - 1)}
       onBlur={() => scrubTo(null)}
       onKeyDown={(event) => {
-        if (event.key === "Escape") scrubTo(null);
-        else if (event.key === "ArrowLeft") scrubTo((scrub ?? values.length - 1) - 1);
-        else if (event.key === "ArrowRight") scrubTo((scrub ?? 0) + 1);
-        else if (event.key === "Home") scrubTo(0);
-        else if (event.key === "End") scrubTo(values.length - 1);
+        if (event.key === "Escape") {
+          event.preventDefault();
+          scrubTo(null);
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          scrubTo((scrub ?? values.length - 1) - 1);
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          scrubTo((scrub ?? 0) + 1);
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          scrubTo(0);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          scrubTo(values.length - 1);
+        }
       }}
     >
       <svg
@@ -94,13 +105,13 @@ export function TurnSparkline({ turns }: Props) {
               width={BAR_W}
               height={barH}
               rx={1}
-              className={
-                flagged
-                  ? "turn-spark-bar is-flagged"
-                  : active
-                    ? "turn-spark-bar is-active"
-                    : "turn-spark-bar"
-              }
+              className={[
+                "turn-spark-bar",
+                flagged ? "is-flagged" : "",
+                active ? "is-active" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
             />
           );
         })}
@@ -111,7 +122,10 @@ export function TurnSparkline({ turns }: Props) {
           onMouseEnter={tip.cancelHide}
           onMouseLeave={() => scrubTo(null)}
         >
-          <b>第 {scrub + 1} / {values.length} 段</b>
+          <b>
+            第 {scrub + 1} / {values.length} 段
+            {bucketHasFlag[scrub] ? " · 含可优化" : ""}
+          </b>
           <span>{formatCompactTokens(values[scrub] ?? 0)} tokens</span>
           <span className="sep">峰值刻度 {formatCompactTokens(max)}</span>
         </ChartTooltip>

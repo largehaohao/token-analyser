@@ -189,7 +189,40 @@ function TurnDetailContent({
         </p>
       )}
 
-      <div className="turn-detail-tabs" role="tablist" aria-label="本轮内容">
+      <div
+        className="turn-detail-tabs"
+        role="tablist"
+        aria-label="本轮内容"
+        onKeyDown={(event) => {
+          if (
+            event.key !== "ArrowLeft" &&
+            event.key !== "ArrowRight" &&
+            event.key !== "Home" &&
+            event.key !== "End"
+          ) {
+            return;
+          }
+          const tabs: DetailTab[] = hasResponse
+            ? ["prompt", "response", "tools"]
+            : ["prompt", "tools"];
+          const currentIdx = tabs.indexOf(tab);
+          if (currentIdx < 0) return;
+          event.preventDefault();
+          const nextIdx =
+            event.key === "Home"
+              ? 0
+              : event.key === "End"
+                ? tabs.length - 1
+                : event.key === "ArrowRight"
+                  ? (currentIdx + 1) % tabs.length
+                  : (currentIdx - 1 + tabs.length) % tabs.length;
+          const nextTab = tabs[nextIdx];
+          if (!nextTab) return;
+          setTab(nextTab);
+          const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]');
+          buttons[nextIdx]?.focus();
+        }}
+      >
         <button
           type="button"
           role="tab"
@@ -221,7 +254,7 @@ function TurnDetailContent({
         </button>
       </div>
 
-      <div className="turn-detail-panel">
+      <div className="turn-detail-panel" role="tabpanel">
         {tab === "prompt" && (
           <div className="turn-code-block">
             <div className="turn-code-head">
@@ -463,6 +496,7 @@ export function TurnTable({
   }, [turns, resetKey]);
 
   const visible = visibleTurnWindow(filtered, limit, highlightTurnId);
+  const hasExpandedVisible = expandedId != null && visible.some((t) => t.id === expandedId);
 
   useEffect(() => {
     if (!highlightTurnId) return;
@@ -550,6 +584,16 @@ export function TurnTable({
               含工具 ({toolsCount})
             </button>
           </div>
+          {hasExpandedVisible && (
+            <button
+              type="button"
+              className="turn-export-btn"
+              title="收起当前展开的轮次详情 (Esc)"
+              onClick={() => setExpandedId(null)}
+            >
+              收起详情
+            </button>
+          )}
           {filtered.length > 0 && (
             <button
               type="button"
@@ -571,9 +615,23 @@ export function TurnTable({
       </div>
       {filtered.length === 0 ? (
         <p className="empty-turns">
-          {quickFilter !== "all" || turnQuery.trim() !== ""
-            ? "当前筛选条件下没有匹配的轮次。"
-            : "该节点没有轮次。点选「本会话」查看全部。"}
+          {quickFilter !== "all" || turnQuery.trim() !== "" ? (
+            <>
+              当前筛选条件下没有匹配的轮次。
+              <button
+                type="button"
+                className="session-clear-link"
+                onClick={() => {
+                  setQuickFilter("all");
+                  setTurnQuery("");
+                }}
+              >
+                重置筛选
+              </button>
+            </>
+          ) : (
+            "该节点没有轮次。点选「本会话」查看全部。"
+          )}
         </p>
       ) : (
         <>

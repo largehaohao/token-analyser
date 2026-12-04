@@ -8336,12 +8336,7 @@ button.rail-rank:hover {
     position: sticky;
     top: 0;
     z-index: 12;
-    background: color-mix(in srgb, var(--bg-inset) 82%, transparent);
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
-  }
-  [data-theme="dark"] .app-header[data-layout="workspace"] {
-    background: color-mix(in srgb, var(--bg-raised) 84%, transparent);
+    background: var(--bg-raised);
   }
 }
 
@@ -8398,11 +8393,7 @@ button.rail-rank:hover {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    var(--accent),
-    color-mix(in srgb, var(--chart-cyan) 70%, var(--accent))
-  );
+  background: var(--accent);
   transition: width 180ms var(--ease-out);
 }
 
@@ -8464,26 +8455,13 @@ button.rail-rank:hover {
 }
 
 .overview-insights .rail-rank-bar > i {
-  background: linear-gradient(
-    90deg,
-    var(--accent),
-    color-mix(in srgb, var(--chart-cyan) 70%, var(--accent))
-  );
+  background: var(--accent);
 }
 
-/* Elevated interactive card & row transitions */
-.chart-card,
-.ledger-hero,
 .detail-section > summary {
   transition:
     border-color var(--motion),
-    box-shadow var(--motion),
     background var(--motion);
-}
-
-.chart-card:hover,
-.ledger-hero:hover {
-  border-color: var(--border-hot);
 }
 
 button.ledger-item {

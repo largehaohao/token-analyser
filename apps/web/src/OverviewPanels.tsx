@@ -138,6 +138,11 @@ export function CompositionPanel({
                     onBlur={() => setHotKey(null)}
                     onClick={() => togglePick(seg.key)}
                     onKeyDown={(event) => {
+                      if (event.key === "Escape" && pickedKey) {
+                        event.preventDefault();
+                        setPickedKey(null);
+                        return;
+                      }
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         togglePick(seg.key);
@@ -168,6 +173,12 @@ export function CompositionPanel({
                 onFocus={() => setHotKey(part.key)}
                 onBlur={() => setHotKey(null)}
                 onClick={() => togglePick(part.key)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && pickedKey) {
+                    event.preventDefault();
+                    setPickedKey(null);
+                  }
+                }}
               >
                 <i style={{ background: part.color }} />
                 <span className="donut-legend-label">{part.label}</span>
@@ -180,7 +191,14 @@ export function CompositionPanel({
       )}
       {pickedKey && (
         <p className="focus-hint" role="status">
-          已锁定「{parts.find((part) => part.key === pickedKey)?.label}」的中心读数；再次点选该段或图例取消。
+          已锁定「{parts.find((part) => part.key === pickedKey)?.label}」的中心读数。
+          <button
+            type="button"
+            className="session-clear-link"
+            onClick={() => setPickedKey(null)}
+          >
+            取消锁定
+          </button>
         </p>
       )}
       {focusedSlice && (
@@ -389,6 +407,7 @@ export function ModelPanel({
 }) {
   const [sortKey, setSortKey] = useState<ModelSortKey>("tokens");
   const [sortAsc, setSortAsc] = useState(false);
+  const [copiedModel, setCopiedModel] = useState<string | null>(null);
   const rawEntries = overview.models ?? [];
   const totalRaw = rawEntries.reduce((sum, entry) => sum + entry.cost.raw, 0);
   const max = Math.max(...rawEntries.map((entry) => entry.cost.raw), 1);
@@ -450,28 +469,47 @@ export function ModelPanel({
           <table className="mt">
             <TableHeader>
               <TableRow>
-                <TableHead scope="col">
+                <TableHead
+                  scope="col"
+                  aria-sort={sortKey === "model" ? (sortAsc ? "ascending" : "descending") : "none"}
+                >
                   <button type="button" className="turn-sort-btn" onClick={() => toggleSort("model")}>
                     模型{sortMark("model")}
                   </button>
                 </TableHead>
                 <TableHead scope="col">Token 占比</TableHead>
-                <TableHead scope="col" className="right">
+                <TableHead
+                  scope="col"
+                  className="right"
+                  aria-sort={sortKey === "tokens" ? (sortAsc ? "ascending" : "descending") : "none"}
+                >
                   <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("tokens")}>
                     Token{sortMark("tokens")}
                   </button>
                 </TableHead>
-                <TableHead scope="col" className="right">
+                <TableHead
+                  scope="col"
+                  className="right"
+                  aria-sort={sortKey === "cache" ? (sortAsc ? "ascending" : "descending") : "none"}
+                >
                   <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("cache")}>
                     缓存命中{sortMark("cache")}
                   </button>
                 </TableHead>
-                <TableHead scope="col" className="right">
+                <TableHead
+                  scope="col"
+                  className="right"
+                  aria-sort={sortKey === "turns" ? (sortAsc ? "ascending" : "descending") : "none"}
+                >
                   <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("turns")}>
                     轮次{sortMark("turns")}
                   </button>
                 </TableHead>
-                <TableHead scope="col" className="right">
+                <TableHead
+                  scope="col"
+                  className="right"
+                  aria-sort={sortKey === "cost" ? (sortAsc ? "ascending" : "descending") : "none"}
+                >
                   <button type="button" className="turn-sort-btn is-right" onClick={() => toggleSort("cost")}>
                     费用（{unit}）{sortMark("cost")}
                   </button>
@@ -485,7 +523,23 @@ export function ModelPanel({
                 return (
                   <TableRow key={entry.model}>
                     <TableHead scope="row" className="mt-model">
-                      {entry.model}
+                      <button
+                        type="button"
+                        className={`price-sheet-model-btn mono${copiedModel === entry.model ? " is-copied" : ""}`}
+                        title={copiedModel === entry.model ? "已复制模型名" : `点击复制 ${entry.model}`}
+                        onClick={() => {
+                          if (navigator.clipboard?.writeText) {
+                            void navigator.clipboard.writeText(entry.model).catch(() => {});
+                          }
+                          setCopiedModel(entry.model);
+                          window.setTimeout(() => {
+                            setCopiedModel((current) => (current === entry.model ? null : current));
+                          }, 1400);
+                        }}
+                      >
+                        <span>{entry.model}</span>
+                        {copiedModel === entry.model && <span className="price-sheet-copied-tag">已复制</span>}
+                      </button>
                       {entry.cost.unmeasured ? (
                         <small className="model-usage-note">{entry.cost.unmeasured} 次调用用量未记录</small>
                       ) : null}

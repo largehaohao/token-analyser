@@ -37,7 +37,6 @@ import { ChartTooltip } from "./ChartTooltip";
 import { downloadCsv } from "./csv";
 import { easeOutCubic, lerp, sameGapPattern, useAnimatedNumber } from "./motion";
 import { Button, Notice, Panel, SegmentedControl, srTable } from "./ui";
-import { LegacyBadge as Badge } from "@/components/ui/legacy-badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -811,7 +810,26 @@ export function HardwarePowerPage({
           <div className="power-controls-grid">
             <h2 className="cs-card-title">电价与采集参数</h2>
             <div className="rate-input-group">
-              <Label htmlFor="power-price">电价（元/kWh）</Label>
+              <div className="od-row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+                <Label htmlFor="power-price">电价（元/kWh）</Label>
+                {priceRaw.trim() !== String(DEFAULT_PRICE_CNY_PER_KWH) && (
+                  <button
+                    type="button"
+                    className="session-clear-link"
+                    onClick={() => {
+                      const def = String(DEFAULT_PRICE_CNY_PER_KWH);
+                      setPriceRaw(def);
+                      try {
+                        window.localStorage.setItem(POWER_PRICE_KEY, def);
+                      } catch {
+                        // Ignore storage errors.
+                      }
+                    }}
+                  >
+                    恢复默认
+                  </button>
+                )}
+              </div>
               <div className="rate-input-wrap">
                 <Input
                   id="power-price"
@@ -981,6 +999,38 @@ export function HardwarePowerPage({
                       strokeDasharray={s.dash === "none" ? undefined : s.dash}
                     />
                   ))}
+                  {tipIndex != null && buckets[tipIndex] && (() => {
+                    const active = buckets[tipIndex]!;
+                    const cx = x(tipIndex);
+                    return (
+                      <g className="power-crosshair" aria-hidden="true">
+                        <line
+                          x1={cx}
+                          x2={cx}
+                          y1={PLOT_TOP}
+                          y2={PLOT_TOP + PLOT_H}
+                          stroke="var(--text-dim)"
+                          strokeWidth={1}
+                          strokeDasharray="3 3"
+                        />
+                        {POWER_SERIES.map((s) => {
+                          const val = active[s.key];
+                          if (val == null) return null;
+                          return (
+                            <circle
+                              key={s.key}
+                              cx={cx}
+                              cy={y(val)}
+                              r={s.key === "machine" ? 3.5 : 2.8}
+                              fill={s.color}
+                              stroke="var(--bg-raised)"
+                              strokeWidth={1.5}
+                            />
+                          );
+                        })}
+                      </g>
+                    );
+                  })()}
                 </svg>
                 <div
                   className="power-cols"

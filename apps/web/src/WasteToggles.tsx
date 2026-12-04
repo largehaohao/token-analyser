@@ -32,9 +32,9 @@ export function WasteToggles({ snapshot, onUpdate }: Props) {
   const [persistError, setPersistError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const inFlight = useRef(false);
-  const lastAttempt = useRef<{ id: WasteToggleId; checked: boolean } | null>(
-    null,
-  );
+  const lastAttempt = useRef<
+    { kind: "toggle"; id: WasteToggleId; checked: boolean } | { kind: "reset" } | null
+  >(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -51,7 +51,7 @@ export function WasteToggles({ snapshot, onUpdate }: Props) {
   function handleChange(id: WasteToggleId, checked: boolean): void {
     if (inFlight.current) return;
     inFlight.current = true;
-    lastAttempt.current = { id, checked };
+    lastAttempt.current = { kind: "toggle", id, checked };
     const current = latest.current;
     const optimistic = {
       ...current,
@@ -126,6 +126,7 @@ export function WasteToggles({ snapshot, onUpdate }: Props) {
   function handleResetDefaults(): void {
     if (inFlight.current || isDefault) return;
     inFlight.current = true;
+    lastAttempt.current = { kind: "reset" };
     const current = latest.current;
     const defaultToggles = { ...current.toggles };
     for (const { id, onByDefault } of TOGGLE_LABELS) {
@@ -160,7 +161,21 @@ export function WasteToggles({ snapshot, onUpdate }: Props) {
             mutationRevision.current !== revision
           )
             return;
-          setPersistError("恢复默认规则失败，请重试。");
+          try {
+            const refreshed = await getSession(current.id);
+            if (
+              !mounted.current ||
+              latest.current.id !== current.id ||
+              mutationRevision.current !== revision
+            )
+              return;
+            latest.current = refreshed;
+            onUpdate(refreshed);
+            setPersistError("恢复默认规则失败，已恢复之前的设置。请重试。");
+          } catch {
+            if (!mounted.current || latest.current.id !== current.id) return;
+            setPersistError(persistToggleError(true, true));
+          }
         } finally {
           inFlight.current = false;
           if (mounted.current) {
@@ -211,7 +226,9 @@ export function WasteToggles({ snapshot, onUpdate }: Props) {
             disabled={pending > 0}
             onClick={() => {
               const attempt = lastAttempt.current;
-              if (attempt) handleChange(attempt.id, attempt.checked);
+              if (!attempt) return;
+              if (attempt.kind === "reset") handleResetDefaults();
+              else handleChange(attempt.id, attempt.checked);
             }}
           >
             重试保存

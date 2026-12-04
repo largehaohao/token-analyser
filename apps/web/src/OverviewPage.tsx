@@ -19,7 +19,6 @@ import {
 import { useUnit } from "./UnitContext";
 import { DetailSection } from "./DetailSection";
 import { Button, Icon, Notice } from "./ui";
-import { LegacyBadge as Badge } from "@/components/ui/legacy-badge";
 import {
   BehaviorRankPanel,
   CompositionPanel,
@@ -78,6 +77,15 @@ export function OverviewPage({
 }: Props) {
   const { unit, setUnit } = useUnit();
   const [focusedSlice, setFocusedSlice] = useState<string | null>(null);
+  const [modelsOpen, setModelsOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("token-analyser:overview-models-open") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const qualityRef = useRef<HTMLDivElement>(null);
   const [internalPriceSheetOpen] = useState(false);
   const priceSheetOpen = controlledPriceSheetOpen ?? internalPriceSheetOpen;
   const [priceSheetReload, setPriceSheetReload] = useState(0);
@@ -145,7 +153,19 @@ export function OverviewPage({
           ]
             .filter(Boolean)
             .join(" · ")}
-          。可展开「数据质量与统计口径」核对。
+          。
+          <button
+            type="button"
+            className="session-clear-link"
+            onClick={() => {
+              setQualityOpen(true);
+              requestAnimationFrame(() => {
+                qualityRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              });
+            }}
+          >
+            展开核对
+          </button>
         </p>
       )}
 
@@ -157,7 +177,12 @@ export function OverviewPage({
         onDrillDay={onDrillDay}
       />
 
-      <LedgerStrip overview={overview} unit={unit} onOpenSessions={onOpenSessions} />
+      <LedgerStrip
+        overview={overview}
+        unit={unit}
+        onOpenSessions={onOpenSessions}
+        onOpenPriceSheet={onTogglePriceSheet ? () => onTogglePriceSheet(true) : undefined}
+      />
 
       {overview.sessionCount === 0 && (
         <div className="empty-overview">
@@ -206,6 +231,15 @@ export function OverviewPage({
         <DetailSection
           title="模型用量"
           description={`${models.length} 个模型`}
+          open={modelsOpen}
+          onToggle={(next) => {
+            setModelsOpen(next);
+            try {
+              window.localStorage.setItem("token-analyser:overview-models-open", next ? "1" : "0");
+            } catch {
+              // Ignore storage errors.
+            }
+          }}
         >
           <ModelPanel overview={overview} unit={unit} />
         </DetailSection>
@@ -217,11 +251,14 @@ export function OverviewPage({
             <RateLimitSummary rateLimits={overview.rateLimits} />
           </DetailSection>
         )}
+        <div ref={qualityRef} className="detail-anchor">
         <DetailSection
           title="数据质量与统计口径"
           description={`覆盖 ${pricedCoverage ?? "—"} · ${
             issueCount > 0 ? `${issueCount} 项异常` : "通过"
           }`}
+          open={qualityOpen}
+          onToggle={setQualityOpen}
         >
           {overview.fastMultiplier != null && (
             <p className="pricing-mode-note">
@@ -301,6 +338,7 @@ export function OverviewPage({
                 : ""}
           </p>
         </DetailSection>
+        </div>
       </div>
 
       <p className="disclaimer">

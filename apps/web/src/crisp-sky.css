@@ -322,19 +322,16 @@ body {
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #0d9488 0%, #0284c7 100%);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--text-primary);
+  color: var(--bg-surface);
   border: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
-}
-
-[data-theme="dark"] .brand-mark {
-  background: linear-gradient(135deg, #14b8a6 0%, #0284c7 100%);
 }
 
 .brand-mark svg {
@@ -1080,7 +1077,7 @@ button.topbar-cta-btn,
 
 .cs-switch[aria-checked="true"] .cs-switch-thumb {
   transform: translateX(16px);
-  background: #ffffff;
+  background: var(--btn-primary-fg);
 }
 
 .cs-switch:disabled {
@@ -1123,7 +1120,7 @@ button.topbar-cta-btn,
 
 .cs-switch-input:checked::after {
   transform: translateX(16px);
-  background: #ffffff;
+  background: var(--btn-primary-fg);
 }
 
 .cs-switch-input:disabled {
@@ -2740,6 +2737,7 @@ button.topbar-cta-btn,
   border-radius: var(--radius-pill);
   font-size: 10px;
   font-weight: 500;
+  white-space: nowrap;
   background: var(--bg-subtle);
   color: var(--text-secondary);
 }
@@ -4785,13 +4783,12 @@ button.topbar-cta-btn,
   color: var(--text-primary);
   padding: 22px;
   width: min(470px, calc(100vw - 32px));
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--shadow-md);
   margin: auto;
 }
 
 .od-dialog::backdrop {
-  background: rgba(11, 18, 24, 0.48);
-  backdrop-filter: blur(3px);
+  background: rgba(14, 15, 18, 0.44);
 }
 
 .dialog-head {
@@ -4963,8 +4960,9 @@ button.topbar-cta-btn,
     justify-content: center;
     width: 26px;
     height: 26px;
-    border-radius: 8px;
-    background: linear-gradient(135deg, #0d9488 0%, #0284c7 100%);
+    border-radius: 6px;
+    background: var(--text-primary);
+    color: var(--bg-surface);
     border: 0;
     flex: none;
   }
@@ -6112,12 +6110,139 @@ button.rail-rank:hover {
   border-radius: 6px;
 }
 
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    background: var(--bg-subtle);
+    border-color: var(--border-strong);
+  }
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  border-color: transparent;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled) {
+    background: var(--btn-primary-bg-hover);
+    border-color: transparent;
+  }
+}
+
+.btn-danger-solid {
+  border-color: transparent;
+  background: var(--color-danger);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .btn-danger-solid:hover:not(:disabled) {
+    filter: brightness(0.92);
+    background: var(--color-danger);
+    border-color: transparent;
+  }
+}
+
 .app-shell .btn-sm {
   min-height: 28px;
   height: 28px;
   padding: 0 8px;
   font-size: 12px;
   border-radius: 6px;
+}
+
+.sidebar-expand-btn,
+.app-shell.is-sidebar-collapsed .mobile-utility-controls .btn {
+  width: 28px;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+}
+
+.sidebar-expand-btn .icon,
+.app-shell.is-sidebar-collapsed .mobile-utility-controls .btn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.sessions-layout .session-list .session-card {
+  position: relative;
+}
+
+.session-card-menu-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out),
+              background-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out);
+}
+
+.session-card:hover .session-card-menu-btn,
+.session-card:focus-within .session-card-menu-btn,
+.session-list li.selected .session-card-menu-btn {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .session-card-menu-btn {
+    opacity: 1;
+  }
+}
+
+.session-card-menu-btn:hover,
+.session-card-menu-btn:focus-visible {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.sessions-layout .session-list .session-card-top {
+  padding-right: 26px;
 }
 
 /* Compact session list search + inline import button + drag overlay */
@@ -6300,6 +6425,15 @@ button.rail-rank:hover {
 .session-view .turn-table td {
   padding: 8px;
   font-size: 12px;
+}
+
+.session-view .turn-table td.bucket-col,
+.session-view .turn-table td.num-col,
+.session-view .turn-table td.turn-cache,
+.session-view .turn-table td.turn-token,
+.session-view .turn-table td.turn-performance,
+.power-mt tbody th {
+  white-space: nowrap;
 }
 
 .session-view .turn-table .prompt-col {
@@ -6703,11 +6837,16 @@ button.rail-rank:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* Consistent focus-visible ring across interactive workbench controls */
+/* Consistent focus-visible ring across interactive workbench & chart controls */
 .app-shell button:focus-visible,
 .app-shell a:focus-visible,
 .app-shell select:focus-visible,
-.app-shell summary:focus-visible {
+.app-shell summary:focus-visible,
+.app-shell input[type="checkbox"]:focus-visible,
+.app-shell [role="group"][tabindex="0"]:focus-visible,
+.app-shell [role="region"][tabindex="0"]:focus-visible,
+.app-shell .trend-col:focus-visible,
+.app-shell .heat-cell:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;
 }
@@ -6752,7 +6891,9 @@ button.rail-rank:hover {
 .sessions-layout .session-list,
 .turn-table-scroll,
 .price-sheet-scroll,
-.power-chart-scroll {
+.power-chart-scroll,
+.power-table-scroll,
+.model-table-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -6761,7 +6902,9 @@ button.rail-rank:hover {
 .sessions-layout .session-list::-webkit-scrollbar,
 .turn-table-scroll::-webkit-scrollbar,
 .price-sheet-scroll::-webkit-scrollbar,
-.power-chart-scroll::-webkit-scrollbar {
+.power-chart-scroll::-webkit-scrollbar,
+.power-table-scroll::-webkit-scrollbar,
+.model-table-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
@@ -7186,11 +7329,104 @@ button.toast:hover {
   color: var(--color-cache-ink);
 }
 
+/* Round 13 Polish: Edge-safe & unified histogram tooltips */
+.hist .hb[data-tip]:hover::after,
+.hist .hb[data-tip].tip-on::after,
+.hist .hb[data-tip]:focus-visible::after {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-variant-numeric: tabular-nums;
+}
 
+.hist .hb.is-edge-left[data-tip]:hover::after,
+.hist .hb.is-edge-left[data-tip].tip-on::after,
+.hist .hb.is-edge-left[data-tip]:focus-visible::after {
+  left: 0;
+  transform: none;
+}
 
+.hist .hb.is-edge-right[data-tip]:hover::after,
+.hist .hb.is-edge-right[data-tip].tip-on::after,
+.hist .hb.is-edge-right[data-tip]:focus-visible::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
 
+/* Round 15 Polish: Inline session search clear link */
+.sessions-meta-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 
+.session-clear-link {
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--accent-primary-ink);
+  font-size: 11px;
+  cursor: pointer;
+}
 
+.session-clear-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
+/* Active flagged sparkline bar & aligned temperature toolbar controls */
+.turn-spark-bar.is-flagged.is-active {
+  fill: var(--color-warn);
+}
+
+.temps-period {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Model filter clear button & session group header counts */
+.model-filter-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.model-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  background: var(--bg-canvas);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.model-filter-clear:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.model-filter-clear .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.session-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 
 

@@ -89,6 +89,54 @@ function TreeRow({
         onDoubleClick={() => {
           if (hasChildren) onToggle(node.id);
         }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight") {
+            if (hasChildren && !open) {
+              e.preventDefault();
+              onToggle(node.id);
+              return;
+            }
+            if (hasChildren && open) {
+              const rows = Array.from(
+                e.currentTarget.closest(".cost-tree-rows")?.querySelectorAll<HTMLButtonElement>(".tree-row") ?? [],
+              );
+              const idx = rows.indexOf(e.currentTarget);
+              if (idx >= 0 && rows[idx + 1]) {
+                e.preventDefault();
+                rows[idx + 1]?.focus();
+              }
+            }
+            return;
+          }
+          if (e.key === "ArrowLeft" && hasChildren && open) {
+            e.preventDefault();
+            onToggle(node.id);
+            return;
+          }
+          if (
+            e.key !== "ArrowDown" &&
+            e.key !== "ArrowUp" &&
+            e.key !== "Home" &&
+            e.key !== "End"
+          ) {
+            return;
+          }
+          const rows = Array.from(
+            e.currentTarget.closest(".cost-tree-rows")?.querySelectorAll<HTMLButtonElement>(".tree-row") ?? [],
+          );
+          if (rows.length === 0) return;
+          e.preventDefault();
+          const idx = rows.indexOf(e.currentTarget);
+          const nextIdx =
+            e.key === "Home"
+              ? 0
+              : e.key === "End"
+                ? rows.length - 1
+                : e.key === "ArrowDown"
+                  ? Math.min(rows.length - 1, idx + 1)
+                  : Math.max(0, idx - 1);
+          rows[nextIdx]?.focus();
+        }}
       >
         <span className="tree-prefix">
           {prefix}

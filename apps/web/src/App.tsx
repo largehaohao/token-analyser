@@ -143,7 +143,6 @@ function AppShell() {
     null,
   );
   const [mobileSessionPane, setMobileSessionPane] = useState<"list" | "detail">("list");
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [range, setRange] = useState<SessionRangeId>(initialNavigation.range);
   const [dayFilter, setDayFilter] = useState<string | null>(initialNavigation.day ?? null);
   const [behavior, setBehavior] = useState(initialNavigation.behavior ?? null);
@@ -170,6 +169,9 @@ function AppShell() {
   const toastTimerRef = useRef<number | undefined>(undefined);
   const readonlyDialogRef = useRef<HTMLDialogElement>(null);
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const [pendingDeleteSession, setPendingDeleteSession] = useState<SessionListItem | null>(null);
+  const [deletingSession, setDeletingSession] = useState(false);
   const lastDialogTriggerRef = useRef<HTMLElement | null>(null);
   const shortcutActionsRef = useRef<{
     goView: (next: View, tab?: HardwareTab) => void;
@@ -966,9 +968,24 @@ function AppShell() {
     setMobileSessionPane("detail");
   }
 
-  async function handleDeleteSession(target: SessionListItem) {
+  function handleDeleteSession(target: SessionListItem) {
+    setPendingDeleteSession(target);
+    requestAnimationFrame(() => {
+      const dialog = deleteDialogRef.current;
+      if (dialog && typeof dialog.showModal === "function" && !dialog.open) {
+        dialog.showModal();
+      }
+    });
+  }
+
+  async function confirmDeleteSession() {
+    const target = pendingDeleteSession;
+    if (!target || deletingSession) return;
+    setDeletingSession(true);
     try {
       await deleteSession(target.id);
+      deleteDialogRef.current?.close();
+      setPendingDeleteSession(null);
       const remainingVisible = visibleSessions.filter((item) => item.id !== target.id);
       setSessions((current) => current.filter((item) => item.id !== target.id));
       if (selectedIdRef.current === target.id) {
@@ -989,6 +1006,8 @@ function AppShell() {
       ]);
     } catch (err) {
       showToast(errorMessage(err, "删除会话失败"));
+    } finally {
+      setDeletingSession(false);
     }
   }
 
@@ -1194,12 +1213,12 @@ function AppShell() {
       view === "overview"
         ? "成本总览"
         : view === "sessions"
-          ? "会话明细"
+          ? (snapshot?.nickname ? `${snapshot.nickname} · 会话明细` : "会话明细")
           : hardwareTab === "power"
             ? "硬件用电"
             : "硬件温度";
     document.title = `${page}${view === "overview" && overviewState === "error" ? " · 加载失败" : ""} · Token Analyser`;
-  }, [view, hardwareTab, overviewState]);
+  }, [view, hardwareTab, overviewState, snapshot?.nickname]);
 
   const pageTitleText =
     view === "overview"
@@ -1340,7 +1359,8 @@ function AppShell() {
                 className="theme-toggle-btn dock-kbd-btn"
                 aria-label="键盘快捷键"
                 title="键盘快捷键 (?)"
-                onClick={() => {
+                onClick={(event) => {
+                  lastDialogTriggerRef.current = event.currentTarget;
                   const dialog = shortcutsDialogRef.current;
                   if (dialog && typeof dialog.showModal === "function" && !dialog.open) {
                     dialog.showModal();
@@ -1484,7 +1504,21 @@ function AppShell() {
                           : (hardwareTopMeta.statusText ?? "Prometheus 已接入 · 电费不计入 Token 成本")}
                       </span>
                     </div>
-                    <nav className="segmented-control hardware-tab-switch" role="tablist" aria-label="硬件监控视图">
+                    <nav
+                      className="segmented-control hardware-tab-switch"
+                      role="tablist"
+                      aria-label="硬件监控视图"
+                      onKeyDown={(event) => {
+                        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                        event.preventDefault();
+                        const nextTab: HardwareTab = hardwareTab === "temps" ? "power" : "temps";
+                        handleHardwareTabChange(nextTab);
+                        const target = event.currentTarget.querySelector<HTMLAnchorElement>(
+                          `a[href="#hardware/${nextTab}"]`,
+                        );
+                        target?.focus();
+                      }}
+                    >
                       <a
                         role="tab"
                         href="#hardware/temps"
@@ -1953,6 +1987,9 @@ function AppShell() {
           onClick={(event) => {
             if (event.target === event.currentTarget) shortcutsDialogRef.current?.close();
           }}
+          onClose={() => {
+            lastDialogTriggerRef.current?.focus();
+          }}
         >
           <div className="dialog-head">
             <div className="dialog-title-wrap">
@@ -1970,8 +2007,9 @@ function AppShell() {
           <div className="dialog-body">
             <dl className="shortcut-list">
               <div><dt><kbd>1</kbd> – <kbd>4</kbd></dt><dd>切换会话明细 / 成本总览 / 温度 / 用电</dd></div>
-              <div><dt><kbd>/</kbd> 或 <kbd>⌘K</kbd></dt><dd>聚焦会话搜索</dd></div>
+              <div><dt><kbd>/</kbd> 或 <kbd>⌘K</kbd></dt><dd>聚焦会话搜索（或价格表搜索）</dd></div>
               <div><dt><kbd>J</kbd> / <kbd>K</kbd></dt><dd>在会话列表中上下切换</dd></div>
+              <div><dt><kbd>←</kbd> <kbd>→</kbd> / <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在趋势图、费用树、右键菜单与分段控件中步进</dd></div>
               <div><dt><kbd>[</kbd></dt><dd>收起或展开侧边栏</dd></div>
               <div><dt><kbd>U</kbd></dt><dd>切换计量单位（tokens / credits / USD）</dd></div>
               <div><dt><kbd>P</kbd></dt><dd>在成本总览中展开 / 收起模型价格表</dd></div>
@@ -1987,6 +2025,68 @@ function AppShell() {
               onClick={() => shortcutsDialogRef.current?.close()}
             >
               关闭
+            </button>
+          </div>
+        </dialog>
+
+        <dialog
+          ref={deleteDialogRef}
+          className="od-dialog"
+          aria-labelledby="delete-dialog-title"
+          onCancel={() => {
+            if (!deletingSession) setPendingDeleteSession(null);
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !deletingSession) {
+              deleteDialogRef.current?.close();
+              setPendingDeleteSession(null);
+            }
+          }}
+        >
+          <div className="dialog-head">
+            <div className="dialog-title-wrap">
+              <h2 className="cs-card-title" id="delete-dialog-title">确认移除会话</h2>
+            </div>
+            <button
+              type="button"
+              className="dialog-close-btn"
+              aria-label="取消"
+              disabled={deletingSession}
+              onClick={() => {
+                deleteDialogRef.current?.close();
+                setPendingDeleteSession(null);
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+          <div className="dialog-body">
+            <p style={{ margin: 0 }}>
+              确定移除会话「<strong>{pendingDeleteSession?.nickname ?? pendingDeleteSession?.id}</strong>」吗？
+            </p>
+            <p style={{ margin: 0, color: "var(--text-muted)" }}>
+              操作后将从当前会话列表中移除该记录。
+            </p>
+          </div>
+          <div className="dialog-foot">
+            <button
+              type="button"
+              className="btn"
+              disabled={deletingSession}
+              onClick={() => {
+                deleteDialogRef.current?.close();
+                setPendingDeleteSession(null);
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger-solid dialog-confirm-btn"
+              disabled={deletingSession}
+              onClick={() => { void confirmDeleteSession(); }}
+            >
+              {deletingSession ? "移除中…" : "确认移除"}
             </button>
           </div>
         </dialog>

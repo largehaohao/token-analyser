@@ -17,6 +17,7 @@ type Props = {
   overview: Overview;
   unit: CostUnit;
   onOpenSessions: () => void;
+  onOpenPriceSheet?: () => void;
 };
 
 function share(part: number, total: number): number | null {
@@ -44,6 +45,7 @@ export function LedgerStrip({
   overview,
   unit,
   onOpenSessions,
+  onOpenPriceSheet,
 }: Props) {
   const cache = cacheHitRatio(overview.cost);
   const moneyUnit = unit === "tokens" && overview.cost.credits == null && overview.cost.usd != null
@@ -109,19 +111,39 @@ export function LedgerStrip({
           )}
         </span>
       </div>
-      <div className="ledger-item">
-        <span className="ledger-label">未定价 Token</span>
-        <span
-          className={`ledger-value ${overview.unpricedRaw > 0 ? "warn" : ""}${unpricedFlash ? " value-flash" : ""}`}
+      {overview.unpricedRaw > 0 && onOpenPriceSheet ? (
+        <BareButton
+          type="button"
+          className="ledger-item ledger-action"
+          title="查看或更新模型价格表 (P)"
+          onClick={onOpenPriceSheet}
         >
-          {overview.cost.raw === 0 && overview.cost.unmeasured ? "—" : formatCompactTokens(Math.round(animatedUnpriced ?? 0))}
-        </span>
-        <span className={`ledger-delta${overview.unpricedRaw === 0 && overview.cost.raw > 0 ? " is-emerald" : ""}`}>
-          {overview.unpricedRaw > 0
-            ? "未计入费用"
-            : overview.cost.raw > 0 ? "已全部计价" : "无用量"}
-        </span>
-      </div>
+          <span className="ledger-label ledger-label-action">
+            <span>未定价 Token</span>
+            <Icon name="arrowUpRight" className="ledger-action-icon" />
+          </span>
+          <span
+            className={`ledger-value warn${unpricedFlash ? " value-flash" : ""}`}
+          >
+            {overview.cost.raw === 0 && overview.cost.unmeasured ? "—" : formatCompactTokens(Math.round(animatedUnpriced ?? 0))}
+          </span>
+          <span className="ledger-delta">未计入费用 · 查看价格表</span>
+        </BareButton>
+      ) : (
+        <div className="ledger-item">
+          <span className="ledger-label">未定价 Token</span>
+          <span
+            className={`ledger-value ${overview.unpricedRaw > 0 ? "warn" : ""}${unpricedFlash ? " value-flash" : ""}`}
+          >
+            {overview.cost.raw === 0 && overview.cost.unmeasured ? "—" : formatCompactTokens(Math.round(animatedUnpriced ?? 0))}
+          </span>
+          <span className={`ledger-delta${overview.unpricedRaw === 0 && overview.cost.raw > 0 ? " is-emerald" : ""}`}>
+            {overview.unpricedRaw > 0
+              ? "未计入费用"
+              : overview.cost.raw > 0 ? "已全部计价" : "无用量"}
+          </span>
+        </div>
+      )}
       <div className="ledger-item">
         <span className="ledger-label">疑似可优化</span>
         <span

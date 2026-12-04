@@ -28,12 +28,12 @@
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-short: var(--motion);
-  --dur-enter: 420ms;
-  --dur-morph: 300ms;
-  --dur-count: 450ms;
-  --dur-flash: 700ms;
-  --dur-draw: 900ms;
-  --dur-theme: 180ms;
+  --dur-enter: 240ms;
+  --dur-morph: 220ms;
+  --dur-count: 320ms;
+  --dur-flash: 520ms;
+  --dur-draw: 480ms;
+  --dur-theme: 160ms;
   --stagger-bar: 16ms;
   --stagger-hist: 10ms;
   --radius-panel: var(--radius);

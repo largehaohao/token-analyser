@@ -118,9 +118,15 @@ export function Histogram({
                 : index === p95
                   ? "p95"
                   : null;
+          const edgeClass =
+            index <= 1
+              ? " is-edge-left"
+              : index >= data.labels.length - 2
+                ? " is-edge-right"
+                : "";
           return (
             <div
-              className={showTip ? "hb tip-on" : "hb"}
+              className={`hb${showTip ? " tip-on" : ""}${edgeClass}`}
               key={label}
               title={tip}
               data-tip={tip}
@@ -202,6 +208,17 @@ export function Histogram({
   );
 }
 
+const HIST_TTFT_CDF_KEY = "token-analyser:hist-ttft-cdf";
+const HIST_SPEED_CDF_KEY = "token-analyser:hist-speed-cdf";
+
+function readBoolPref(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function HistogramPair({
   ttft,
   speed,
@@ -212,8 +229,33 @@ export function HistogramPair({
   /** 摘要里的样本单位：轮次计时是「轮」，任务计时是「次任务」。 */
   noun?: string;
 }) {
-  const [ttftCumulative, setTtftCumulative] = useState(false);
-  const [speedCumulative, setSpeedCumulative] = useState(false);
+  const [ttftCumulative, setTtftCumulative] = useState(() => readBoolPref(HIST_TTFT_CDF_KEY));
+  const [speedCumulative, setSpeedCumulative] = useState(() => readBoolPref(HIST_SPEED_CDF_KEY));
+
+  function toggleTtft() {
+    setTtftCumulative((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(HIST_TTFT_CDF_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }
+
+  function toggleSpeed() {
+    setSpeedCumulative((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(HIST_SPEED_CDF_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }
+
   return (
     <div className="hist-grid">
       <Panel className="hist-card is-ttft">
@@ -224,9 +266,9 @@ export function HistogramPair({
             className="hist-mode"
             aria-pressed={ttftCumulative}
             title="在分布与累积（CDF）视图之间切换"
-            onClick={() => setTtftCumulative((current) => !current)}
+            onClick={toggleTtft}
           >
-            累积
+            {ttftCumulative ? "累积 · CDF" : "累积"}
           </button>
           <span className="c">{distributionSummary(ttft, noun)}</span>
         </div>
@@ -240,9 +282,9 @@ export function HistogramPair({
             className="hist-mode"
             aria-pressed={speedCumulative}
             title="在分布与累积（CDF）视图之间切换"
-            onClick={() => setSpeedCumulative((current) => !current)}
+            onClick={toggleSpeed}
           >
-            累积
+            {speedCumulative ? "累积 · CDF" : "累积"}
           </button>
           <span className="c">{distributionSummary(speed, noun)}</span>
         </div>

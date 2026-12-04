@@ -41,10 +41,12 @@ export function MixBar({ segments, label, className, testId }: Props) {
         segments.map((seg, i) => {
           const pct = percents[i];
           if (pct <= 0) return null;
+          const segLabel = `${seg.label ?? seg.key} ${formatExactTokens(seg.value)} (${pct.toFixed(1)}%)`;
           return (
             <span
               key={seg.key}
               className={`mix-seg ${seg.className}`}
+              title={segLabel}
               style={{
                 width: `${pct}%`,
                 ...(seg.color ? { background: seg.color } : {}),

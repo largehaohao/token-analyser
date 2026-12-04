@@ -559,9 +559,18 @@ export function SessionList({
       ) : (
         <>
           <div className="sessions-list-meta" role="status">
-            <span>
+            <span className="sessions-meta-count">
               <strong className="mono">{filtered.length}</strong>
               {filtered.length !== totalCount ? ` / ${totalCount}` : ""} 条
+              {query.trim() !== "" && (
+                <button
+                  type="button"
+                  className="session-clear-link"
+                  onClick={() => setQuery("")}
+                >
+                  清除
+                </button>
+              )}
             </span>
             <div className="session-sort-group" role="group" aria-label="会话排序">
               {(
@@ -584,7 +593,15 @@ export function SessionList({
             </div>
           </div>
           <ul>
-            {page.map((s, index) => {
+            {(() => {
+              const groupCounts = new Map<string, number>();
+              if (sortMode === "recent") {
+                for (const item of filtered) {
+                  const label = dateGroupLabel(activityTimestamp(item), now);
+                  groupCounts.set(label, (groupCounts.get(label) ?? 0) + 1);
+                }
+              }
+              return page.map((s, index) => {
               const activity = activityTimestamp(s);
               const group = sortMode === "recent" ? dateGroupLabel(activity, now) : null;
               const showGroupHeader = group != null && group !== lastGroup;
@@ -601,7 +618,8 @@ export function SessionList({
                 <Fragment key={s.id}>
                   {showGroupHeader && (
                     <li className="session-group-header" aria-hidden="true">
-                      {group}
+                      <span>{group}</span>
+                      <span className="mono">{groupCounts.get(group) ?? 0}</span>
                     </li>
                   )}
                   <li
@@ -625,6 +643,25 @@ export function SessionList({
                         });
                       }}
                     >
+                      <button
+                        type="button"
+                        className="session-card-menu-btn"
+                        aria-label={`操作会话 ${s.nickname ?? s.id}`}
+                        title="会话操作"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          const maxX = Math.max(8, window.innerWidth - 220);
+                          const maxY = Math.max(8, window.innerHeight - 140);
+                          setContextMenu({
+                            session: s,
+                            x: Math.max(8, Math.min(rect.right - 224, maxX)),
+                            y: Math.max(8, Math.min(rect.bottom + 4, maxY)),
+                          });
+                        }}
+                      >
+                        ⋯
+                      </button>
                       <BareButton
                         type="button"
                         className="session-main"
@@ -761,7 +798,8 @@ export function SessionList({
                   </li>
                 </Fragment>
               );
-            })}
+            });
+            })()}
           </ul>
           {page.length < filtered.length && (
             <Button
@@ -782,11 +820,66 @@ export function SessionList({
           aria-label="会话操作"
           tabIndex={-1}
           style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+          onKeyDown={(event) => {
+            if (
+              event.key !== "ArrowDown" &&
+              event.key !== "ArrowUp" &&
+              event.key !== "Home" &&
+              event.key !== "End"
+            ) {
+              return;
+            }
+            const items = Array.from(
+              event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                'button[role="menuitem"]:not(:disabled)',
+              ),
+            );
+            if (items.length === 0) return;
+            event.preventDefault();
+            const currentIdx = items.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            let nextIdx = 0;
+            if (event.key === "ArrowDown") {
+              nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+            } else if (event.key === "ArrowUp") {
+              nextIdx = currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
+            } else if (event.key === "Home") {
+              nextIdx = 0;
+            } else {
+              nextIdx = items.length - 1;
+            }
+            items[nextIdx]?.focus();
+          }}
         >
           <div className="session-context-menu-head" title={contextMenu.session.id}>
             <span className="od-truncate">{contextMenu.session.nickname ?? contextMenu.session.id}</span>
             <span className="mono">{contextMenu.session.id.slice(0, 8)}</span>
           </div>
+          <button
+            type="button"
+            role="menuitem"
+            className="session-context-item"
+            onClick={() => {
+              const target = contextMenu.session;
+              setContextMenu(null);
+              const hit = cacheHitRatio(target.cost);
+              const summary = [
+                `会话：${target.nickname ?? target.id}`,
+                `来源 / 模型：${sourceLabel(target.source)} · ${target.model ?? "未知模型"}`,
+                `用量：${formatCostTokens(target.cost)} tokens${unit !== "tokens" ? ` (${formatCost(target.cost, unit)})` : ""}`,
+                `缓存命中：${hit == null ? "—" : formatPercent(100 * hit)} · 可优化 ${wasteShare(target.waste, target.cost, unit)}`,
+                ...(target.cwd ? [`目录：${target.cwd}`] : []),
+                `ID：${target.id}`,
+              ].join("\n");
+              void copyText(summary).then((copied) => {
+                onNotify?.(copied ? `已拷贝会话摘要：${target.nickname ?? target.id}` : "拷贝摘要失败，请重试");
+              });
+            }}
+          >
+            <Icon name="copy" />
+            <span>拷贝会话摘要</span>
+          </button>
           <button
             type="button"
             role="menuitem"

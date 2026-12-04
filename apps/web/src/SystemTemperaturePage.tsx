@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -9,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { downloadCsv } from "./csv";
 import {
   getTemps,
   getTempsHistory,
@@ -175,28 +175,7 @@ function shortGpuName(name: string | null | undefined): string | null {
   return name.replace(/^AMD Radeon\s+/i, "").trim() || name;
 }
 
-function shortCpuName(name: string | null | undefined): string | null {
-  if (!name) return null;
-  return name.replace(/^AMD\s+/i, "").trim() || name;
-}
 
-/** 页头标题跟随实际显卡数量，不再把「双卡」写死。 */
-function pageTitle(count: number | null): string {
-  if (count == null || count === 2) return "CPU 与双卡温度";
-  if (count === 0) return "CPU 温度";
-  if (count === 1) return "CPU 与单卡温度";
-  return `CPU 与 ${count} 张显卡温度`;
-}
-
-/** 页头副标题：优先用真实采样里的硬件名，未采样时退回契约文案。 */
-function headline(sample: TempSampleDto | null): string {
-  if (!sample) return "等待首次采样。缺失读数保持为 —，不填入示例数据。";
-  const cpu = shortCpuName(sample.cpu.name) ?? "本机 CPU";
-  const gpu = shortGpuName(sample.gpus[0]?.name);
-  const count = sample.gpus.length;
-  if (!gpu || count === 0) return `${cpu} · 实时温度`;
-  return `${cpu} · ${count} × ${gpu} · 实时温度与散热余量`;
-}
 
 function formatClock(timestampSec: number): string {
   const date = new Date(timestampSec * 1000);
@@ -680,6 +659,41 @@ export function SystemTemperaturePage({
                 }
               }}
             />
+            {windowed.length > 0 && (
+              <button
+                type="button"
+                className="turn-export-btn"
+                title="导出当前时间范围的温度采样为 CSV"
+                onClick={() => {
+                  const header = [
+                    "timestamp",
+                    "cpu_tctl_c",
+                    "cpu_tccd1_c",
+                    ...gpuIds.flatMap((id) => [
+                      `gpu${id}_edge_c`,
+                      `gpu${id}_junction_c`,
+                      `gpu${id}_memory_c`,
+                    ]),
+                  ];
+                  const rows = windowed.map((sample) => [
+                    new Date(sample.timestamp * 1000).toISOString(),
+                    sample.cpu.temperatures.tctl.value ?? "",
+                    sample.cpu.temperatures.tccd1.value ?? "",
+                    ...gpuIds.flatMap((id) => {
+                      const gpu = gpuById(sample.gpus, id);
+                      return [
+                        gpu?.temperatures.edge.value ?? "",
+                        gpu?.temperatures.junction.value ?? "",
+                        gpu?.temperatures.memory.value ?? "",
+                      ];
+                    }),
+                  ]);
+                  downloadCsv(`system-temps-${period}s.csv`, header, rows);
+                }}
+              >
+                导出 CSV
+              </button>
+            )}
           </div>
         </div>
         <div className="temps-chart-grid">
@@ -818,6 +832,9 @@ function GpuCard({
             {gpu?.power_cap_w != null && (
               <small className="temps-stat-sub">
                 / {formatTemp(gpu.power_cap_w, 0)} W
+                {gpu.power_w != null && gpu.power_cap_w > 0
+                  ? ` (${Math.round((100 * gpu.power_w) / gpu.power_cap_w)}%)`
+                  : ""}
               </small>
             )}
           </dd>
@@ -839,6 +856,9 @@ function GpuCard({
             {gpu?.vram_total_gib != null && (
               <small className="temps-stat-sub">
                 / {formatGiB(gpu.vram_total_gib)} GiB
+                {gpu.vram_used_gib != null && gpu.vram_total_gib > 0
+                  ? ` (${Math.round((100 * gpu.vram_used_gib) / gpu.vram_total_gib)}%)`
+                  : ""}
               </small>
             )}
           </dd>

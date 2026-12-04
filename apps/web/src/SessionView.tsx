@@ -121,6 +121,9 @@ export function SessionView({
   useEffect(() => {
     setHighlightTurnId(null);
     setContextExpanded(false);
+    if (!contextOpen && window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
   }, [snapshot.id]);
 
   useEffect(() => {
@@ -231,6 +234,7 @@ export function SessionView({
       void navigator.clipboard.writeText(lines.join("\n")).catch(() => {});
     }
     flashCopied("summary");
+    onNotify?.(`已复制会话摘要：${snapshot.nickname ?? snapshot.id}`);
   }
 
   return (
@@ -552,7 +556,14 @@ export function SessionView({
           icon="sliders"
           iconTone="brand"
           title="优化建议与浪费规则"
-          description={`${suggestions.length} 条建议`}
+          description={(() => {
+            const values = Object.values(snapshot.toggles);
+            const enabled = values.filter(Boolean).length;
+            const ruleSummary = `${enabled} / ${values.length} 规则启用`;
+            return suggestions.length > 0
+              ? `${suggestions.length} 条可优化建议 · ${ruleSummary}`
+              : `暂无异常建议 · ${ruleSummary}`;
+          })()}
         >
           <WasteToggles snapshot={snapshot} onUpdate={onUpdate} />
           {suggestions.length > 0 && (

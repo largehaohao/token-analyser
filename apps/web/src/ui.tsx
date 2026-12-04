@@ -418,7 +418,7 @@ export function StatePanel({
         {kind === "loading" ? (
           <span className="spinner" />
         ) : (
-          <Icon name={kind === "error" ? "warning" : "sessions"} />
+          <Icon name={kind === "error" ? "warning" : kind === "missing" ? "search" : "sessions"} />
         )}
       </div>
       <div role={kind === "error" ? "alert" : "status"} aria-atomic="true">
@@ -454,7 +454,7 @@ export function Notice({
     >
       <Icon
         name={
-          tone === "success" ? "check" : tone === "info" ? "refresh" : "warning"
+          tone === "success" ? "check" : tone === "info" ? "info" : "warning"
         }
       />
       <div
@@ -481,6 +481,7 @@ export function SearchField({
   onSubmit?: () => void;
 }) {
   const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
   const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -523,6 +524,8 @@ export function SearchField({
         spellCheck={false}
         placeholder="搜索会话、目录或模型"
         aria-keyshortcuts="/ Control+k Meta+k"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onCompositionStart={() => {
           composing.current = true;
         }}
@@ -552,9 +555,9 @@ export function SearchField({
         >
           <Icon name="close" />
         </Button>
-      ) : (
+      ) : !focused ? (
         <kbd className="search-kbd" aria-hidden="true">/</kbd>
-      )}
+      ) : null}
     </form>
   );
 }

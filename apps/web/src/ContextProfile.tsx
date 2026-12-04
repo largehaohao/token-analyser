@@ -31,10 +31,11 @@ function BucketPanel({
   open: boolean;
   onToggle: () => void;
 }) {
-  const maxItemChars = bucket.items.reduce(
-    (max, item) => Math.max(max, item.chars),
-    0,
-  );
+  const sortedItems = [...bucket.items].sort((a, b) => b.chars - a.chars);
+  const maxItemChars = sortedItems[0]?.chars ?? 0;
+  const bucketTotal = bucket.chars > 0
+    ? bucket.chars
+    : sortedItems.reduce((sum, item) => sum + item.chars, 0);
   return (
     <div className={`context-bucket ${open ? "open" : ""}`}>
       <BareButton
@@ -49,21 +50,24 @@ function BucketPanel({
         </span>
       </BareButton>
       {open &&
-        (bucket.items.length === 0 ? (
+        (sortedItems.length === 0 ? (
           <p className="context-empty">{EMPTY[id]}</p>
         ) : (
           <ul className="context-items">
-            {bucket.items.map((item) => {
+            {sortedItems.map((item) => {
               const pct =
                 maxItemChars > 0
                   ? Math.max(3, (100 * item.chars) / maxItemChars)
                   : 0;
+              const share =
+                bucketTotal > 0 ? Math.round((100 * item.chars) / bucketTotal) : 0;
               return (
                 <li key={`${id}-${item.name}-${item.source ?? ""}`}>
                   <div className="context-item-top">
                     <span className="context-item-name">{item.name}</span>
                     <span className="context-item-chars">
                       {item.chars.toLocaleString("en-US")}
+                      {bucketTotal > 0 ? ` · ${share}%` : ""}
                     </span>
                   </div>
                   <div className="context-item-bar" aria-hidden="true">

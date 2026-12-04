@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getPriceSheet, ignorePriceModel, restorePriceModel, type PriceSheet as PriceSheetData } from "./api";
+import { downloadCsv } from "./csv";
 import { Button, Icon } from "./ui";
 
 type LoadState = "idle" | "loading" | "ready" | "error";
@@ -32,6 +33,7 @@ export function PriceSheet({
   const [ignoring, setIgnoring] = useState<string | null>(null);
   const [copiedModel, setCopiedModel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -88,6 +90,11 @@ export function PriceSheet({
   }
 
   useEffect(() => {
+    if (!open) return;
+    searchRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
+  useEffect(() => {
     if (!open || !onClose) return;
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
@@ -101,6 +108,23 @@ export function PriceSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, query]);
 
+  function exportPricesCsv() {
+    const header = ["group", "as_of", "unit", "model", "input", "cached", "output", "note"];
+    const rows = groups.flatMap((group) =>
+      group.rows.map((row) => [
+        group.label,
+        group.asOf,
+        group.unitLabel,
+        row.id,
+        row.input,
+        row.cached,
+        row.output,
+        row.note ?? "",
+      ]),
+    );
+    downloadCsv("model-prices.csv", header, rows);
+  }
+
   if (!open) return null;
 
   return (
@@ -108,6 +132,7 @@ export function PriceSheet({
       <div className="price-sheet-toolbar">
         <h2 className="price-sheet-title">模型价格表</h2>
         <input
+          ref={searchRef}
           className="price-sheet-search"
           type="search"
           value={query}
@@ -121,6 +146,16 @@ export function PriceSheet({
             : "正在读取本地价格表"}
         </p>
         <div className="price-sheet-actions">
+          {state === "ready" && rowCount > 0 && (
+            <button
+              type="button"
+              className="turn-export-btn"
+              title="导出当前价格表为 CSV"
+              onClick={exportPricesCsv}
+            >
+              导出 CSV
+            </button>
+          )}
           <Button emphasis="solid" intent="brand" className="price-sheet-update-btn" onClick={onUpdate} busy={updating}>
             <Icon name="refresh" /> 更新价格
           </Button>
@@ -147,7 +182,21 @@ export function PriceSheet({
       {error && <p className="data-notice" role="alert">{error}</p>}
 
       {state === "ready" && rowCount === 0 && (
-        <p className="data-notice">没有匹配的模型。</p>
+        <p className="data-notice">
+          没有匹配的模型。
+          {query.trim() !== "" && (
+            <button
+              type="button"
+              className="session-clear-link"
+              onClick={() => {
+                setQuery("");
+                searchRef.current?.focus();
+              }}
+            >
+              清除筛选
+            </button>
+          )}
+        </p>
       )}
 
       {groups.map((group) => (

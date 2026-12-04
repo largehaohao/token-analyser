@@ -332,6 +332,30 @@ export function TrendPanel({
                         // Let nested controls (the tooltip action) receive
                         // their own native Enter/Space activation.
                         if (e.target !== e.currentTarget) return;
+                        if (
+                          e.key === "ArrowLeft" ||
+                          e.key === "ArrowRight" ||
+                          e.key === "Home" ||
+                          e.key === "End"
+                        ) {
+                          const cols = Array.from(
+                            e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".trend-col") ?? [],
+                          );
+                          if (cols.length > 0) {
+                            e.preventDefault();
+                            const cur = cols.indexOf(e.currentTarget);
+                            const nextIdx =
+                              e.key === "Home"
+                                ? 0
+                                : e.key === "End"
+                                  ? cols.length - 1
+                                  : e.key === "ArrowRight"
+                                    ? Math.min(cols.length - 1, cur + 1)
+                                    : Math.max(0, cur - 1);
+                            cols[nextIdx]?.focus();
+                          }
+                          return;
+                        }
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           barTip.show(day.date, e.currentTarget);
@@ -514,6 +538,30 @@ export function TrendPanel({
                           return;
                         }
                         if (e.target !== e.currentTarget) return;
+                        if (
+                          e.key === "ArrowLeft" ||
+                          e.key === "ArrowRight" ||
+                          e.key === "Home" ||
+                          e.key === "End"
+                        ) {
+                          const cells = Array.from(
+                            e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('.heat-cell[role="button"]') ?? [],
+                          );
+                          if (cells.length > 0) {
+                            e.preventDefault();
+                            const cur = cells.indexOf(e.currentTarget);
+                            const nextIdx =
+                              e.key === "Home"
+                                ? 0
+                                : e.key === "End"
+                                  ? cells.length - 1
+                                  : e.key === "ArrowRight"
+                                    ? Math.min(cells.length - 1, cur + 1)
+                                    : Math.max(0, cur - 1);
+                            cells[nextIdx]?.focus();
+                          }
+                          return;
+                        }
                         if (e.key === "Enter" && onDrillDay) {
                           heatTip.hide();
                           onDrillDay(cell.date!);

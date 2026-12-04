@@ -38,5 +38,7 @@ export function applyTheme(theme: ThemePref): void {
   root.dataset.theme = theme;
   // shadcn's dark custom-variant keys off the `.dark` class.
   root.classList.toggle("dark", theme === "dark");
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#0e0f12" : "#f7f7f8");
   window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
 }
