@@ -64,4 +64,42 @@ for (const [role, variable] of Object.entries({
   );
   checked += 1;
 }
+// crisp-sky.css re-declares the palette under alias names. Every alias must
+// keep the same value as its styles.css counterpart, or the two layers drift.
+const crispSky = readFileSync(
+  new URL("../apps/web/src/crisp-sky.css", import.meta.url),
+  "utf8",
+);
+const crispRoot = crispSky.match(/:root\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+const aliasPairs = {
+  "bg-canvas": "bg",
+  "bg-surface": "bg-raised",
+  "bg-subtle": "bg-inset",
+  "border-subtle": "border",
+  "border-strong": "border-hot",
+  "text-primary": "text",
+  "text-muted": "text-muted",
+  "accent-primary": "accent",
+  "accent-primary-hover": "accent-hover",
+  "color-input": "chart-blue",
+  "color-cache": "chart-cyan",
+};
+for (const [alias, canonical] of Object.entries(aliasPairs)) {
+  const aliasValue = crispRoot
+    .match(new RegExp(`--${alias}:\\s*([^;]+);`))?.[1]
+    .trim();
+  const canonicalValue = root
+    .match(new RegExp(`--${canonical}:\\s*([^;]+);`))?.[1]
+    .trim();
+  assert.ok(
+    aliasValue && canonicalValue,
+    `Missing --${alias} or --${canonical}`,
+  );
+  assert.equal(
+    aliasValue,
+    canonicalValue,
+    `crisp-sky --${alias} drifted from styles.css --${canonical}`,
+  );
+  checked += 1;
+}
 console.log(`${checked} design-to-runtime token mappings verified.`);

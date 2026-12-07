@@ -23,6 +23,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm --filter web build
       - run: node scripts/verify-ui-tokens.mjs
+      - run: node scripts/verify-privacy.mjs
 
   e2e:
     runs-on: ubuntu-latest
