@@ -2,7 +2,9 @@
   "name": "web",
   "private": true,
   "type": "module",
-  "engines": { "node": "^22.15.0 || >=23.8.0" },
+  "engines": {
+    "node": "^22.15.0 || >=23.8.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "node ../../scripts/web-build.mjs",
@@ -14,7 +16,6 @@
   "dependencies": {
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "cn": "^0.5.2",
     "lucide-react": "^1.71.0",
     "radix-ui": "^1.8.1",
     "react": "^19.0.0",

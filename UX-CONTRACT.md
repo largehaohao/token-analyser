@@ -186,7 +186,7 @@ There are no unsaved text-edit forms, sensitive-value fields, clipboard operatio
 
 ## Verification
 
-Required checks: web TypeScript, engine and web unit tests, production build, Playwright against isolated fixture ports, token drift check, DESIGN.md lint, and the Frontend Design Premium strict audit. See `premium-ui.json` for executable project checks.
+Required checks: web TypeScript, engine and web unit tests, production build, Playwright against isolated fixture ports, token drift check, and DESIGN.md lint. The Frontend Design Premium strict audit is run by the auditor against this contract.
 
 Compare overview and session detail in both light and dark themes (header toggle, persisted preference, and `prefers-color-scheme` fallback) at desktop and 390px. Exercise normal, loading (reserved geometry placeholders), zero data, no matches, read failure/retry, stale requests, import validation/single-flight/success/failure, toggle failure, keyboard, Back/reload, long text, reduced motion (count-ups, flashes, bar growth, curve morphs and view transitions must all land immediately; computed `animation-duration` / `transition-duration` on data surfaces must be `0s`), and global scrollbar styles. No Japanese market, dropdown popup, auth, delete, or payment verification is applicable.
 

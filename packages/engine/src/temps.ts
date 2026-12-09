@@ -18,7 +18,6 @@ const LIVE_READING_MAX_AGE_SECONDS = 20;
 
 const DEFAULT_GPU_NAME = "AMD Radeon RX 7900 XTX";
 const DEFAULT_CPU_NAME = "AMD Ryzen 7 7700";
-const DEFAULT_GPU_QUERY = "amdgpu_temperature_celsius";
 
 type TempQueries = {
   gpuTemp: string;
@@ -415,10 +414,6 @@ function valueAtTs(entry: RangeSeries, ts: number): number | null {
   return null;
 }
 
-function tempMapAtTs(gpuTemp: RangeSeries[] | undefined, ts: number): Map<string, Map<string, number | null>> {
-  return tempMapAtTsWithConfig(gpuTemp, ts, tempRuntimeConfig());
-}
-
 function tempMapAtTsWithConfig(gpuTemp: RangeSeries[] | undefined, ts: number, config: TempRuntimeConfig): Map<string, Map<string, number | null>> {
   const map = new Map<string, Map<string, number | null>>();
   for (const entry of gpuTemp ?? []) {
@@ -435,10 +430,6 @@ function tempMapAtTsWithConfig(gpuTemp: RangeSeries[] | undefined, ts: number, c
     sensors.set(sensor, valueAtTs(entry, ts));
   }
   return map;
-}
-
-function scalarByCardAtTs(series: RangeSeries[] | undefined, ts: number): Map<string, number | null> {
-  return scalarByCardAtTsWithConfig(series, ts, tempRuntimeConfig());
 }
 
 function scalarByCardAtTsWithConfig(series: RangeSeries[] | undefined, ts: number, config: TempRuntimeConfig): Map<string, number | null> {

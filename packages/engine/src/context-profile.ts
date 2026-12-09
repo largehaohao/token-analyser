@@ -17,13 +17,6 @@ export type ContextProfile = {
   skills: ContextBucket;
 };
 
-export function emptyContextProfile(): ContextProfile {
-  return {
-    tools: { chars: 0, items: [] },
-    skills: { chars: 0, items: [] },
-  };
-}
-
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value != null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
