@@ -147,7 +147,7 @@ function isValidTimezone(value: string): boolean {
 function validSource(source: string | null): source is SessionSource | "all" | null {
   return source == null || source === "all" || source === "codex" || source === "claude" ||
     source === "cursor" || source === "pi" || source === "dsh" ||
-    source === "opencode" || source === "antigravity";
+    source === "opencode" || source === "antigravity" || source === "vibe";
 }
 
 function windowBounds(params: URLSearchParams): { sinceMs?: number; untilMs?: number } {

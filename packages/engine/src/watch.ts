@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadUserConfig } from "./config.ts";
 import type { SessionStore } from "./store.ts";
 import { isDiscoveredSessionFile, isSessionFile } from "./session-files.ts";
+import { isVibeCurrentPath, vibeCanonicalPath, vibeSidecarStat } from "./vibe.ts";
 
 export type WatchOptions = {
   watchPaths?: string[];
@@ -15,6 +16,8 @@ export type WatchOptions = {
 
 function sessionPath(name: string): string {
   const stem = name.endsWith("-wal") ? name.slice(0, -4) : name;
+  const vibe = vibeCanonicalPath(stem);
+  if (vibe !== stem) return vibe;
   return isSessionFile(stem) ? stem : name;
 }
 
@@ -112,6 +115,9 @@ export function watchSessions(
       let wal = "";
       if (fullPath.endsWith(".vscdb") || path.basename(fullPath) === "opencode.db") {
         try { const st = statSync(`${fullPath}-wal`); wal = `${st.size}:${st.mtimeMs}:${st.ctimeMs}`; } catch { /* No active WAL. */ }
+      } else if (isVibeCurrentPath(fullPath)) {
+        const sidecar = vibeSidecarStat(fullPath);
+        wal = `${sidecar.size}:${sidecar.mtimeMs}`;
       }
       return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs, wal].join(":");
     } catch {

@@ -21,5 +21,6 @@ describe("native usage presentation", () => {
     expect(sourceLabel("dsh")).toBe("DeepSeek Harness");
     expect(sourceLabel("opencode")).toBe("OpenCode");
     expect(sourceLabel("antigravity")).toBe("Antigravity");
+    expect(sourceLabel("vibe")).toBe("Mistral Vibe");
   });
 });

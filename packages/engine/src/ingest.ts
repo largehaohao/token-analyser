@@ -17,6 +17,7 @@ import { detectSource } from "./session-adapters.ts";
 import { readCursorSessions } from "./cursor-store.ts";
 import { readOpenCodeSessions } from "./opencode-store.ts";
 import { isZstdSessionFile, readZstdJsonlFile } from "./zstd-jsonl.ts";
+import { isVibeCurrentPath, readVibeSession, vibeSidecarStat } from "./vibe.ts";
 
 export const READ_CHUNK_BYTES = 64 * 1024;
 
@@ -151,9 +152,15 @@ export function ingestFile(
   opts?: IngestOptions,
 ): SessionSnapshot {
   const st = statSync(filePath);
-  const live = !opts?.finalized && isLive(st.mtimeMs);
+  const vibe = isVibeCurrentPath(filePath);
+  const vibeSidecar = vibe ? vibeSidecarStat(filePath) : null;
+  const live = !opts?.finalized && isLive(vibeSidecar ? Math.max(st.mtimeMs, vibeSidecar.mtimeMs) : st.mtimeMs);
   const finalized = opts?.finalized ? { finalized: true as const } : {};
-  const key = cacheKey(filePath, pricingCacheContext());
+  const baseContext = pricingCacheContext();
+  const key = cacheKey(
+    filePath,
+    vibeSidecar ? `${baseContext}|vibe:${vibeSidecar.size}:${vibeSidecar.mtimeMs}` : baseContext,
+  );
 
   if (!live) {
     const cached = readCache(key, opts?.cacheHome);
@@ -165,6 +172,17 @@ export function ingestFile(
   let events: RolloutLine[];
   let parse_errors: ParseError[];
   let builder: LedgerBuilder | undefined;
+  if (vibe) {
+    liveReadStates.delete(filePath);
+    const read = readVibeSession(filePath);
+    const snapshot = {
+      ...analyseSession({ events: read.events, path: filePath, live, parse_errors: read.parse_errors }),
+      ...finalized,
+    };
+    const invalidStore = read.events.length === 0 && read.parse_errors.some((err) => err.message === "not_vibe_store");
+    if (!live && !invalidStore) writeCache(key, snapshot, opts?.cacheHome);
+    return snapshot;
+  }
   // DSH session files are concatenated zstd frames; always reread the whole file.
   if (isZstdSessionFile(filePath)) {
     liveReadStates.delete(filePath);

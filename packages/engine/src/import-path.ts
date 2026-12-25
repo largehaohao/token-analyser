@@ -13,6 +13,7 @@ const ALLOWED_EXTENSIONS = new Set([
 ]);
 
 export function hasImportExtension(filePath: string): boolean {
+  if (path.basename(filePath) === "CURRENT") return true;
   const lower = filePath.toLowerCase();
   if (lower.endsWith(".jsonl.zstd") || lower.endsWith(".ndjson.zstd")) return true;
   return ALLOWED_EXTENSIONS.has(path.extname(lower));

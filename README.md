@@ -1,6 +1,6 @@
 # Token Analyser
 
-Local dashboard for Codex, Claude Code, Cursor, pi, DeepSeek Harness, and OpenCode sessions. The Node engine reads local JSONL (and DSH's zstd-compressed JSONL) plus Cursor's and OpenCode's SQLite stores; the Vite UI talks to it over HTTP and SSE. Session data stays on the machine. Figures come from recorded usage or dated public API rates; they are not subscription bills.
+Local dashboard for Codex, Claude Code, Cursor, pi, DeepSeek Harness, OpenCode, Antigravity, and Mistral Vibe sessions. The Node engine reads local JSONL (and DSH's zstd-compressed JSONL), Mistral Vibe unified stores, plus Cursor's and OpenCode's SQLite stores; the Vite UI talks to it over HTTP and SSE. Session data stays on the machine. Figures come from recorded usage or dated public API rates; they are not subscription bills.
 
 ![Overview: tokens, estimated cost, and the daily trend](docs/screenshots/overview.png)
 
@@ -54,6 +54,7 @@ Default sources are discovered recursively:
 | DeepSeek Harness | `~/.dsh/sessions/**/session*.jsonl.zstd` (`DSH_HOME` supported) | Input, cache read, output, tools, subagent parent links; tok/s from per-message stream timing when present |
 | OpenCode | `$XDG_DATA_HOME/opencode/opencode.db`, otherwise `~/.local/share/opencode/opencode.db` (Windows: `%LOCALAPPDATA%/opencode/opencode.db`) | Input, cache read/write, output, reasoning, recorded USD or API-equivalent estimate, tools, parent sessions; TTFT and tok/s from message stream times when present |
 | Antigravity | `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`, plus `antigravity-cli` and `antigravity-ide` | Input, cache read, output, tools; model from the Model Selection line. `transcript_full.jsonl` and `chunks/` are not counted again. TTFT and tok/s are not recorded |
+| Mistral Vibe | `~/.vibe/logs/session/unified/<id>/CURRENT` (`VIBE_HOME` supported) | Input (already includes cached), cache read/write, output, reasoning, tools, parent links, context usage; compacted journals reconcile cumulative totals from `checkpoint.json` at `CURRENT.snapshot_sequence`. TTFT and tok/s stay `—` |
 
 Cursor's User directory is `~/Library/Application Support/Cursor/User` on macOS,
 `%APPDATA%/Cursor/User` on Windows, and `$XDG_CONFIG_HOME/Cursor/User` (or
@@ -122,7 +123,7 @@ measurement, not billable token usage, so it never enters the token ledger, cost
 or cache-hit figures.
 
 Use the visible **环境** control to read sessions from this machine or from `192.168.1.102` (SSH as `john`, read-only). Use **会话来源** to select all sources,
-Codex, Claude Code, Cursor, pi, DeepSeek Harness, OpenCode, or Antigravity in both the overview and session detail views.
+Codex, Claude Code, Cursor, pi, DeepSeek Harness, OpenCode, Antigravity, or Mistral Vibe in both the overview and session detail views.
 A remote environment reopens its local mirror after a restart. Previously synced
 sessions are available while SSH checks for new records, including when the host
 is offline. The UI shows the last recorded sync time when available. The global Cursor and OpenCode mirrors copy SQLite

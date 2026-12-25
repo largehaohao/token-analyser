@@ -17,6 +17,7 @@ import {
   writeStoredToggle,
 } from "./store-db.ts";
 import type { SessionSnapshot, WasteToggleId } from "./types.ts";
+import { isVibeCurrentPath, vibeSidecarStat } from "./vibe.ts";
 
 /** Bump when the dump shape or rebuild assumptions change. */
 /** Bump when persisted snapshots must be rebuilt (parser / schema changes). */
@@ -81,7 +82,11 @@ function antigravitySidecar(filePath: string): { size: number; mtimeMs: number }
 export function fileFingerprint(filePath: string): FileFingerprint {
   const st = statSync(filePath);
   const sqlite = filePath.endsWith(".vscdb") || path.basename(filePath) === "opencode.db";
-  const wal = sqlite ? sidecarStat(`${filePath}-wal`) : antigravitySidecar(filePath);
+  const wal = sqlite
+    ? sidecarStat(`${filePath}-wal`)
+    : isVibeCurrentPath(filePath)
+      ? vibeSidecarStat(filePath)
+      : antigravitySidecar(filePath);
   return {
     inode: st.ino,
     size: st.size,

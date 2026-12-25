@@ -290,6 +290,7 @@ export function sourceLabel(source: SessionSource = "codex"): string {
     dsh: "DeepSeek Harness",
     opencode: "OpenCode",
     antigravity: "Antigravity",
+    vibe: "Mistral Vibe",
   }[source];
 }
 

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAntigravityDuplicateLog } from "./antigravity.ts";
+import { isVibeCurrentStore, isVibeDuplicateLog } from "./vibe.ts";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -15,6 +16,7 @@ export function defaultSessionPaths(): string[] {
     path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude"), "projects"),
     path.join(process.env.PI_CODING_AGENT_DIR ?? path.join(home, ".pi/agent"), "sessions"),
     path.join(process.env.DSH_HOME ?? path.join(home, ".dsh"), "sessions"),
+    path.join(process.env.VIBE_HOME ?? path.join(home, ".vibe"), "logs", "session", "unified"),
     opencodeDatabasePath(home),
     path.join(home, ".gemini", "antigravity", "brain"),
     path.join(home, ".gemini", "antigravity-cli", "brain"),
@@ -34,11 +36,15 @@ function opencodeDatabasePath(home: string): string {
 }
 
 export function isSessionFile(name: string): boolean {
-  return /\.(jsonl|ndjson)(\.zstd)?$/i.test(name) || path.basename(name) === "state.vscdb" || path.basename(name) === "opencode.db";
+  const base = path.basename(name);
+  return /\.(jsonl|ndjson)(\.zstd)?$/i.test(name) || base === "state.vscdb" || base === "opencode.db" || base === "CURRENT";
 }
 
 export function isDiscoveredSessionFile(filePath: string): boolean {
-  return isSessionFile(filePath) && !isAntigravityDuplicateLog(filePath);
+  if (!isSessionFile(filePath)) return false;
+  if (isAntigravityDuplicateLog(filePath) || isVibeDuplicateLog(filePath)) return false;
+  if (path.basename(filePath) === "CURRENT") return isVibeCurrentStore(filePath);
+  return true;
 }
 
 export function collectSessionFiles(roots: string[]): string[] {
