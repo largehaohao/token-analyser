@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { preview, sha256 } from "./hash.ts";
 import { nativeCost } from "./native-pricing.ts";
@@ -14,6 +15,26 @@ import type {
 import type { NativeSession } from "./session-adapters.ts";
 
 const VIBE_STORE_PREFIX = "mistral.vibe.unified-session-store/";
+const MAGPIE_END_WINDOW_MS = 10_000;
+export const VIBE_PARSE_REVISION = 2;
+
+type MagpieTiming = {
+  startMs: number;
+  ms: number;
+  ttftMs: number | null;
+  model: string;
+};
+
+type MagpieIndex = Map<string, MagpieTiming[]>;
+
+let cachedMagpie: {
+  filePath: string;
+  ino: number;
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  index: MagpieIndex;
+} | null = null;
 
 function record(value: unknown): Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value)
@@ -99,6 +120,119 @@ export function isVibeEvent(events: RolloutLine[], filePath = ""): boolean {
     return true;
   }
   return isVibeCurrentPath(filePath) || isVibeJournalPath(filePath);
+}
+
+export function magpieUsagePath(): string {
+  return process.env.MAGPIE_USAGE_PATH?.trim() ||
+    path.join(process.env.XDG_CONFIG_HOME ?? path.join(homedir(), ".config"), "magpie", "usage.jsonl");
+}
+
+export function vibeTimingSidecarStat(): { size: number; mtimeMs: number } {
+  return fileStat(magpieUsagePath()) ?? { size: 0, mtimeMs: 0 };
+}
+
+function loadMagpieIndex(): MagpieIndex {
+  const filePath = magpieUsagePath();
+  let st;
+  try {
+    st = statSync(filePath);
+    if (!st.isFile()) return new Map();
+  } catch {
+    return new Map();
+  }
+  if (
+    cachedMagpie &&
+    cachedMagpie.filePath === filePath &&
+    cachedMagpie.ino === st.ino &&
+    cachedMagpie.size === st.size &&
+    cachedMagpie.mtimeMs === st.mtimeMs &&
+    cachedMagpie.ctimeMs === st.ctimeMs
+  ) {
+    return cachedMagpie.index;
+  }
+  let content: string;
+  try {
+    content = readFileSync(filePath, "utf8");
+  } catch {
+    return new Map();
+  }
+  const index: MagpieIndex = new Map();
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim();
+    if (!line || !line.includes('"vibe"')) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const entry = record(parsed);
+    if (entry.agent !== "vibe") continue;
+    if (entry.status != null && entry.status !== 200) continue;
+    const startMs = Date.parse(text(entry.t));
+    const ms = number(entry.ms);
+    const inTokens = number(entry.in);
+    const cacheRead = entry.cache_read == null ? 0 : number(entry.cache_read);
+    const outTokens = number(entry.out);
+    if (!Number.isFinite(startMs) || ms == null || ms <= 0) continue;
+    if (inTokens == null || cacheRead == null || outTokens == null) continue;
+    const ttftMs = entry.ttft_ms == null ? null : number(entry.ttft_ms);
+    const key = `${inTokens}:${cacheRead}:${outTokens}`;
+    const timing: MagpieTiming = {
+      startMs,
+      ms,
+      ttftMs,
+      model: text(entry.model),
+    };
+    const bucket = index.get(key);
+    if (bucket) bucket.push(timing);
+    else index.set(key, [timing]);
+  }
+  cachedMagpie = {
+    filePath,
+    ino: st.ino,
+    size: st.size,
+    mtimeMs: st.mtimeMs,
+    ctimeMs: st.ctimeMs,
+    index,
+  };
+  return index;
+}
+
+function modelMatchesSuffix(turnModel: string | null, magpieModel: string): boolean {
+  if (!turnModel || !magpieModel) return false;
+  return turnModel === magpieModel || turnModel.endsWith(`/${magpieModel}`);
+}
+
+function matchMagpieTiming(
+  usage: TokenUsage | null,
+  endedAt: string,
+  model: string | null,
+  index: MagpieIndex,
+  used: Set<MagpieTiming>,
+): MagpieTiming | null {
+  if (!usage || !endedAt) return null;
+  const endedMs = Date.parse(endedAt);
+  if (!Number.isFinite(endedMs)) return null;
+  const key = `${usage.input_tokens - usage.cached_input_tokens}:${usage.cached_input_tokens}:${usage.output_tokens}`;
+  const candidates = index.get(key);
+  if (!candidates || candidates.length === 0) return null;
+  let best: MagpieTiming | null = null;
+  let bestDiff = Infinity;
+  let bestModelMatch = false;
+  for (const candidate of candidates) {
+    if (used.has(candidate)) continue;
+    const diff = Math.abs((candidate.startMs + candidate.ms) - endedMs);
+    if (diff > MAGPIE_END_WINDOW_MS) continue;
+    const modelMatch = modelMatchesSuffix(model, candidate.model);
+    if (diff < bestDiff || (diff === bestDiff && modelMatch && !bestModelMatch)) {
+      best = candidate;
+      bestDiff = diff;
+      bestModelMatch = modelMatch;
+    }
+  }
+  if (best) used.add(best);
+  return best;
 }
 
 export function vibeSidecarStat(filePath: string): { size: number; mtimeMs: number } {
@@ -482,6 +616,8 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
   }
 
   // Pass 2: walk core_input events in sequence order.
+  const magpieIndex = loadMagpieIndex();
+  const usedMagpie = new Set<MagpieTiming>();
   let prompt = "";
   let promptAt = "";
   let firstEventAt = "";
@@ -536,6 +672,7 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
     const native = nativeCost(usage, model);
     const actionId = text(command.action_id);
     const endedAt = at || headerUpdatedAt || "";
+    const magpieMatch = matchMagpieTiming(usage, endedAt, model, magpieIndex, usedMagpie);
     turnEntries.push({
       seq,
       turn: {
@@ -548,7 +685,12 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
         fastMode: false,
         pricing: native.pricing,
         usageRecorded: usage != null,
-        requestPerformance: requestPerformance(usage?.output_tokens ?? null),
+        requestPerformance: magpieMatch
+          ? requestPerformance(usage?.output_tokens ?? null, {
+            duration_ms: magpieMatch.ms,
+            ...(magpieMatch.ttftMs != null ? { ttft_ms: magpieMatch.ttftMs } : {}),
+          })
+          : requestPerformance(usage?.output_tokens ?? null),
         prompt,
         response: vibeResponseText(parts),
         tools,

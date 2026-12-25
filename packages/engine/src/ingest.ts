@@ -17,7 +17,13 @@ import { detectSource } from "./session-adapters.ts";
 import { readCursorSessions } from "./cursor-store.ts";
 import { readOpenCodeSessions } from "./opencode-store.ts";
 import { isZstdSessionFile, readZstdJsonlFile } from "./zstd-jsonl.ts";
-import { isVibeCurrentPath, readVibeSession, vibeSidecarStat } from "./vibe.ts";
+import {
+  VIBE_PARSE_REVISION,
+  isVibeCurrentPath,
+  readVibeSession,
+  vibeSidecarStat,
+  vibeTimingSidecarStat,
+} from "./vibe.ts";
 
 export const READ_CHUNK_BYTES = 64 * 1024;
 
@@ -154,12 +160,15 @@ export function ingestFile(
   const st = statSync(filePath);
   const vibe = isVibeCurrentPath(filePath);
   const vibeSidecar = vibe ? vibeSidecarStat(filePath) : null;
+  const magpieSidecar = vibe ? vibeTimingSidecarStat() : null;
   const live = !opts?.finalized && isLive(vibeSidecar ? Math.max(st.mtimeMs, vibeSidecar.mtimeMs) : st.mtimeMs);
   const finalized = opts?.finalized ? { finalized: true as const } : {};
   const baseContext = pricingCacheContext();
   const key = cacheKey(
     filePath,
-    vibeSidecar ? `${baseContext}|vibe:${vibeSidecar.size}:${vibeSidecar.mtimeMs}` : baseContext,
+    vibeSidecar && magpieSidecar
+      ? `${baseContext}|vibe:r${VIBE_PARSE_REVISION}:${vibeSidecar.size}:${vibeSidecar.mtimeMs}|magpie:${magpieSidecar.size}:${magpieSidecar.mtimeMs}`
+      : baseContext,
   );
 
   if (!live) {

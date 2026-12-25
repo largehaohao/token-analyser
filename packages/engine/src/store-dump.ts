@@ -17,7 +17,12 @@ import {
   writeStoredToggle,
 } from "./store-db.ts";
 import type { SessionSnapshot, WasteToggleId } from "./types.ts";
-import { isVibeCurrentPath, vibeSidecarStat } from "./vibe.ts";
+import {
+  VIBE_PARSE_REVISION,
+  isVibeCurrentPath,
+  vibeSidecarStat,
+  vibeTimingSidecarStat,
+} from "./vibe.ts";
 
 /** Bump when the dump shape or rebuild assumptions change. */
 /** Bump when persisted snapshots must be rebuilt (parser / schema changes). */
@@ -85,7 +90,14 @@ export function fileFingerprint(filePath: string): FileFingerprint {
   const wal = sqlite
     ? sidecarStat(`${filePath}-wal`)
     : isVibeCurrentPath(filePath)
-      ? vibeSidecarStat(filePath)
+      ? (() => {
+        const own = vibeSidecarStat(filePath);
+        const timing = vibeTimingSidecarStat();
+        return {
+          size: own.size + timing.size + VIBE_PARSE_REVISION,
+          mtimeMs: Math.max(own.mtimeMs, timing.mtimeMs),
+        };
+      })()
       : antigravitySidecar(filePath);
   return {
     inode: st.ino,

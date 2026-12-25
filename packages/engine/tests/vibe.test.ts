@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,7 +6,9 @@ import { ingestFile, readJsonlFile } from "../src/ingest.ts";
 import { resolveImportTarget } from "../src/import-path.ts";
 import { collectSessionFiles, isDiscoveredSessionFile } from "../src/session-files.ts";
 import { detectSource } from "../src/session-adapters.ts";
+import { fileFingerprint, fingerprintsMatch } from "../src/store-dump.ts";
 import {
+  VIBE_PARSE_REVISION,
   isVibeCurrentStore,
   readVibeSession,
   vibeCanonicalPath,
@@ -14,7 +16,11 @@ import {
 } from "../src/vibe.ts";
 
 const dirs: string[] = [];
+beforeEach(() => {
+  vi.stubEnv("MAGPIE_USAGE_PATH", path.join(tmpdir(), "ta-vibe-no-magpie-usage.jsonl"));
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -456,5 +462,303 @@ describe("mistral vibe sessions", () => {
     expect(after.size).toBeGreaterThan(before.size);
     const second = ingestFile(current, { cacheHome: root });
     expect(second.cost.raw).toBe(165);
+  });
+
+  it("enriches turns and session summary from matching magpie usage entries", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ta-vibe-magpie-"));
+    dirs.push(root);
+    const id = "66666666-6666-6666-6666-666666666666";
+    const dir = makeUnifiedSession(root, id);
+    const current = path.join(dir, "CURRENT");
+    const magpieFile = path.join(root, "usage.jsonl");
+    vi.stubEnv("MAGPIE_USAGE_PATH", magpieFile);
+
+    const end1 = Date.parse("2026-11-20T10:00:05.015Z");
+    const start1 = end1 - 5015;
+    const end2 = Date.parse("2026-11-20T10:00:15.000Z");
+    const start2 = end2 - 2000;
+    const oldTime = new Date("2020-01-01T00:00:00Z");
+
+    writeFileSync(current, JSON.stringify({
+      generation: "0000000000000001",
+      session_id: id,
+      snapshot_sequence: 2,
+      store_format: "mistral.vibe.unified-session-store/v1",
+    }));
+    const journalPath = path.join(dir, "journal", "0000000000000001.jsonl");
+    writeFileSync(
+      journalPath,
+      `${[
+        journalRecord(1, end1, {
+          type: "completion_succeeded",
+          action_id: "m1",
+          result: {
+            parts: [{ type: "text", text: "with ttft" }],
+            usage: { input_tokens: 72669, cached_input_tokens: 71936, output_tokens: 655, total_tokens: 73324 },
+          },
+        }),
+        journalRecord(2, end2, {
+          type: "completion_succeeded",
+          action_id: "m2",
+          result: {
+            parts: [{ type: "text", text: "duration only" }],
+            usage: { input_tokens: 500, cached_input_tokens: 100, output_tokens: 200, total_tokens: 700 },
+          },
+        }),
+      ].join("\n")}\n`,
+    );
+    writeFileSync(path.join(dir, "listing-summary.json"), JSON.stringify({
+      summary_version: 1,
+      entry: {
+        session: { id, createdAt: "2026-11-20T10:00:00Z" },
+        metadata: { active_model: "magpie/strata/nemochonk-nano" },
+      },
+    }));
+    utimesSync(current, oldTime, oldTime);
+    utimesSync(journalPath, oldTime, oldTime);
+    utimesSync(path.join(dir, "listing-summary.json"), oldTime, oldTime);
+
+    writeFileSync(
+      magpieFile,
+      `${[
+        // Exact tie on endDiff; model suffix match should win.
+        JSON.stringify({
+          t: new Date(start1).toISOString(),
+          agent: "vibe",
+          model: "other-model",
+          in: 733,
+          out: 655,
+          cache_read: 71936,
+          ms: 5000,
+          ttft_ms: 999,
+          status: 200,
+        }),
+        JSON.stringify({
+          t: new Date(start1).toISOString(),
+          agent: "vibe",
+          model: "nemochonk-nano",
+          in: 733,
+          out: 655,
+          cache_read: 71936,
+          ms: 5000,
+          ttft_ms: 500,
+          status: 200,
+        }),
+        // Missing ttft_ms -> duration speedSource.
+        JSON.stringify({
+          t: new Date(start2).toISOString(),
+          agent: "vibe",
+          model: "nemochonk-nano",
+          in: 400,
+          out: 200,
+          cache_read: 100,
+          ms: 2000,
+          status: 200,
+        }),
+      ].join("\n")}\n`,
+    );
+
+    const snap = ingestFile(current, { cacheHome: root });
+    expect(snap.turns).toHaveLength(2);
+    expect(snap.turns[0]?.requestPerformance).toEqual({
+      ttftMs: 500,
+      durationMs: 5000,
+      outputTokensPerSecond: (655 * 1000) / 4500,
+      speedSource: "decode",
+    });
+    expect(snap.turns[1]?.requestPerformance).toEqual({
+      ttftMs: null,
+      durationMs: 2000,
+      outputTokensPerSecond: 100,
+      speedSource: "duration",
+    });
+    expect(snap.performance?.avgTtftMs).toBe(500);
+    expect(snap.performance?.requestDurationMs).toBe(7000);
+    expect(snap.performance?.outputTokensPerSecond).toBeCloseTo((855 * 1000) / 6500);
+  });
+
+  it("ignores non-200, out-of-window, and non-vibe entries and prevents double consumption", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ta-vibe-magpie-filter-"));
+    dirs.push(root);
+    const id = "77777777-7777-7777-7777-777777777777";
+    const dir = makeUnifiedSession(root, id);
+    const current = path.join(dir, "CURRENT");
+    const magpieFile = path.join(root, "usage.jsonl");
+    vi.stubEnv("MAGPIE_USAGE_PATH", magpieFile);
+
+    const t1 = Date.parse("2026-11-20T12:00:05.000Z");
+    const t2 = Date.parse("2026-11-20T12:00:06.000Z");
+    const t3 = Date.parse("2026-11-20T12:01:00.000Z");
+    const oldTime = new Date("2020-01-01T00:00:00Z");
+
+    writeFileSync(current, JSON.stringify({
+      generation: "0000000000000001",
+      session_id: id,
+      snapshot_sequence: 3,
+      store_format: "mistral.vibe.unified-session-store/v1",
+    }));
+    const journalPath = path.join(dir, "journal", "0000000000000001.jsonl");
+    writeFileSync(
+      journalPath,
+      `${[
+        journalRecord(1, t1, {
+          type: "completion_succeeded",
+          action_id: "d1",
+          result: {
+            parts: [{ type: "text", text: "first identical" }],
+            usage: { input_tokens: 300, cached_input_tokens: 0, output_tokens: 50, total_tokens: 350 },
+          },
+        }),
+        journalRecord(2, t2, {
+          type: "completion_succeeded",
+          action_id: "d2",
+          result: {
+            parts: [{ type: "text", text: "second identical" }],
+            usage: { input_tokens: 300, cached_input_tokens: 0, output_tokens: 50, total_tokens: 350 },
+          },
+        }),
+        journalRecord(3, t3, {
+          type: "completion_succeeded",
+          action_id: "d3",
+          result: {
+            parts: [{ type: "text", text: "unmatched" }],
+            usage: { input_tokens: 400, cached_input_tokens: 0, output_tokens: 60, total_tokens: 460 },
+          },
+        }),
+      ].join("\n")}\n`,
+    );
+    utimesSync(current, oldTime, oldTime);
+    utimesSync(journalPath, oldTime, oldTime);
+
+    const fpBefore = fileFingerprint(current);
+    expect(fpBefore.walSize).toBe(vibeSidecarStat(current).size + VIBE_PARSE_REVISION);
+    const before = ingestFile(current, { cacheHome: root });
+    expect(before.live).toBe(false);
+    expect(before.turns.every((t) => t.requestPerformance?.durationMs == null)).toBe(true);
+
+    writeFileSync(
+      magpieFile,
+      `${[
+        // Single valid entry for the duplicate pair.
+        JSON.stringify({
+          t: new Date(t1 - 1000).toISOString(),
+          agent: "vibe",
+          model: "devstral-2",
+          in: 300,
+          out: 50,
+          ms: 1000,
+          ttft_ms: 200,
+          status: 200,
+        }),
+        // Non-200 status for d3.
+        JSON.stringify({
+          t: new Date(t3 - 1000).toISOString(),
+          agent: "vibe",
+          model: "devstral-2",
+          in: 400,
+          out: 60,
+          ms: 1000,
+          ttft_ms: 100,
+          status: 500,
+        }),
+        // Out of 10s window for d3.
+        JSON.stringify({
+          t: new Date(t3 - 15_000).toISOString(),
+          agent: "vibe",
+          model: "devstral-2",
+          in: 400,
+          out: 60,
+          ms: 1000,
+          ttft_ms: 100,
+          status: 200,
+        }),
+        // Non-vibe agent for d3.
+        JSON.stringify({
+          t: new Date(t3 - 1000).toISOString(),
+          agent: "codex",
+          model: "devstral-2",
+          in: 400,
+          out: 60,
+          ms: 1000,
+          ttft_ms: 100,
+          status: 200,
+        }),
+      ].join("\n")}\n`,
+    );
+
+    const fpAfter = fileFingerprint(current);
+    expect(fingerprintsMatch(fpBefore, fpAfter)).toBe(false);
+
+    // Adding a fresh magpie file invalidates cache without marking an old Vibe session live.
+    const after = ingestFile(current, { cacheHome: root });
+    expect(after.live).toBe(false);
+    expect(after.turns[0]?.requestPerformance?.durationMs).toBe(1000);
+    expect(after.turns[1]?.requestPerformance).toEqual({
+      ttftMs: null,
+      durationMs: null,
+      outputTokensPerSecond: null,
+      speedSource: null,
+    });
+    expect(after.turns[2]?.requestPerformance).toEqual({
+      ttftMs: null,
+      durationMs: null,
+      outputTokensPerSecond: null,
+      speedSource: null,
+    });
+  });
+
+  it("never applies magpie timing to synthetic checkpoint turns", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ta-vibe-magpie-checkpoint-"));
+    dirs.push(root);
+    const id = "88888888-8888-8888-8888-888888888888";
+    const dir = makeUnifiedSession(root, id);
+    const gen = "0000000000000010";
+    const genDir = path.join(dir, "generations", gen);
+    mkdirSync(genDir, { recursive: true });
+    const current = path.join(dir, "CURRENT");
+    const magpieFile = path.join(root, "usage.jsonl");
+    vi.stubEnv("MAGPIE_USAGE_PATH", magpieFile);
+
+    const summaryAt = "2026-11-20T13:00:00.000Z";
+    writeFileSync(current, JSON.stringify({
+      generation: gen,
+      session_id: id,
+      snapshot_sequence: 10,
+      store_format: "mistral.vibe.unified-session-store/v1",
+    }));
+    writeFileSync(path.join(genDir, "checkpoint.json"), JSON.stringify({
+      checkpoint_version: 1,
+      committed_token_usage: { input_tokens: 500, cached_input_tokens: 100, output_tokens: 60 },
+    }));
+    writeFileSync(path.join(dir, "listing-summary.json"), JSON.stringify({
+      summary_version: 1,
+      entry: {
+        session: { id, createdAt: summaryAt, preview: "Compacted" },
+      },
+    }));
+    writeFileSync(
+      magpieFile,
+      `${JSON.stringify({
+        t: new Date(Date.parse(summaryAt) - 2000).toISOString(),
+        agent: "vibe",
+        model: "devstral-2",
+        in: 400,
+        out: 60,
+        cache_read: 100,
+        ms: 2000,
+        ttft_ms: 300,
+        status: 200,
+      })}\n`,
+    );
+
+    const snap = ingestFile(current, { cacheHome: root });
+    expect(snap.turns).toHaveLength(1);
+    expect(snap.turns[0]?.id).toBe(`vibe:${id}:checkpoint`);
+    expect(snap.turns[0]?.requestPerformance).toEqual({
+      ttftMs: null,
+      durationMs: null,
+      outputTokensPerSecond: null,
+      speedSource: null,
+    });
   });
 });
