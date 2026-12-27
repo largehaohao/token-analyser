@@ -775,16 +775,17 @@ export class SessionStore {
       if (path.resolve(source.path) !== resolved) continue;
       const parentId = source.parentId;
       this.sources.delete(id);
+      this.pendingSources.delete(id);
       this.toggles.delete(id);
       clearLiveReadState(source.path);
       removed ??= { id, parentId };
     }
-    this.fingerprints.delete(resolved);
+    const forgotten = this.fingerprints.delete(resolved);
     if (removed) {
       this.reindexPaths();
       this.rebuildAll();
-      this.scheduleDump();
     }
+    if (removed || forgotten) this.scheduleDump();
     return removed;
   }
 

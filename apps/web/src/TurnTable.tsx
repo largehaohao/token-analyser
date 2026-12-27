@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { memo, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionSource, Turn } from "./api";
 import { LABEL_CHIP, treeAppearance } from "./buckets";
 import { downloadCsv } from "./csv";
@@ -11,6 +11,7 @@ import {
   formatPerformanceNumber,
   type CostUnit,
 } from "./format";
+import { copyText } from "./clipboard";
 import { useUnit } from "./UnitContext";
 import { MixBar } from "./MixBar";
 import { TurnSparkline } from "./TurnSparkline";
@@ -93,7 +94,7 @@ function isFlaggedTurn(turn: Turn): boolean {
 }
 
 function CopySnippetButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
   useEffect(() => () => {
     if (timerRef.current != null) window.clearTimeout(timerRef.current);
@@ -101,19 +102,18 @@ function CopySnippetButton({ text, label }: { text: string; label: string }) {
   return (
     <button
       type="button"
-      className={`turn-copy-btn${copied ? " is-copied" : ""}`}
-      aria-label={copied ? `已复制${label}` : `复制${label}`}
+      className={`turn-copy-btn${copied === "done" ? " is-copied" : ""}`}
+      aria-label={`${copied === "done" ? "已复制" : copied === "failed" ? "复制失败：" : "复制"}${label}`}
       onClick={() => {
-        if (navigator.clipboard?.writeText) {
-          void navigator.clipboard.writeText(text).catch(() => {});
-        }
-        setCopied(true);
-        if (timerRef.current != null) window.clearTimeout(timerRef.current);
-        timerRef.current = window.setTimeout(() => setCopied(false), 1500);
+        void copyText(text).then((ok) => {
+          setCopied(ok ? "done" : "failed");
+          if (timerRef.current != null) window.clearTimeout(timerRef.current);
+          timerRef.current = window.setTimeout(() => setCopied(null), 1500);
+        });
       }}
     >
-      <Icon name={copied ? "check" : "copy"} />
-      <span>{copied ? "已复制" : "复制"}</span>
+      <Icon name={copied === "done" ? "check" : "copy"} />
+      <span>{copied === "done" ? "已复制" : copied === "failed" ? "复制失败" : "复制"}</span>
     </button>
   );
 }
@@ -136,10 +136,23 @@ function TurnDetailContent({
   const [tab, setTab] = useState<DetailTab>("prompt");
   const hasResponse = Boolean(turn.response);
   const toolCount = turn.tools.length;
+  // 有费用却没有费率：金额是日志自带的，不是按价格表估算的。
+  const loggedCost = !turn.pricing && turn.cost.usd != null && turn.cost.credits == null;
+  const panelId = `turn-panel-${turn.id}`;
+  const tabProps = (id: DetailTab) => ({
+    type: "button" as const,
+    role: "tab",
+    id: `${panelId}-${id}`,
+    "aria-controls": panelId,
+    "aria-selected": tab === id,
+    tabIndex: tab === id ? 0 : -1,
+    className: tab === id ? "is-active" : "",
+    onClick: () => setTab(id),
+  });
 
   return (
     <div className="turn-detail-inner">
-      <div className="turn-detail-summary mono">
+      <div className="turn-detail-summary mono" role="group" aria-label="Token 与费用明细">
         <span>{displayDateTime}</span>
         <span>{turn.model ?? "未记录模型"}{turn.effort ? ` · ${turn.effort}` : ""}</span>
         <span>
@@ -148,10 +161,10 @@ function TurnDetailContent({
             ? ` ×${turn.pricing.multiplier}`
             : turn.cost.credits == null && turn.cost.usd == null
               ? " · 未定价"
-              : ""}
+              : loggedCost ? " · 日志费用" : ""}
         </span>
         <span>
-          总量 <b>{turn.usageRecorded === false ? "未记录" : formatExactTokens(turn.cost.raw)}</b>
+          总量 <b>{turn.usageRecorded === false ? "用量未记录" : formatExactTokens(turn.cost.raw)}</b>
         </span>
         <span>
           未缓存 <b>{turn.usageRecorded === false ? "—" : formatExactTokens(turn.cost.uncached_input)}</b>
@@ -173,9 +186,15 @@ function TurnDetailContent({
         <span title={formatCostTitle(turn.cost, "usd")}>
           USD <b>{formatCost(turn.cost, "usd")}</b>
         </span>
-        <span title={ttftNote}>TTFT <b>{ttft} s</b></span>
-        <span title={speedNote}>速率 <b>{speed} tok/s</b></span>
+        <span className="turn-detail-perf" role="group" aria-label="本次 LLM 请求性能">
+          <span>TTFT <b>{ttft} s</b></span>
+          <span>速率 <b>{speed} tok/s</b></span>
+        </span>
       </div>
+
+      <p className="turn-evidence-meta">
+        {turn.requestPerformance?.ttftMs == null ? ttftNote : "TTFT 为本次请求发出到首 token 的等待时间"}。{speedNote}。
+      </p>
 
       {turn.pricing && (
         <p className="turn-evidence-meta mono" aria-label="Token 单价">
@@ -223,38 +242,20 @@ function TurnDetailContent({
           buttons[nextIdx]?.focus();
         }}
       >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "prompt"}
-          className={tab === "prompt" ? "is-active" : ""}
-          onClick={() => setTab("prompt")}
-        >
+        <button {...tabProps("prompt")}>
           Prompt
         </button>
         {hasResponse && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "response"}
-            className={tab === "response" ? "is-active" : ""}
-            onClick={() => setTab("response")}
-          >
+          <button {...tabProps("response")}>
             回复
           </button>
         )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "tools"}
-          className={tab === "tools" ? "is-active" : ""}
-          onClick={() => setTab("tools")}
-        >
+        <button {...tabProps("tools")}>
           工具调用 ({toolCount})
         </button>
       </div>
 
-      <div className="turn-detail-panel" role="tabpanel">
+      <div className="turn-detail-panel" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${tab}`}>
         {tab === "prompt" && (
           <div className="turn-code-block">
             <div className="turn-code-head">
@@ -306,7 +307,9 @@ function TurnDetailContent({
   );
 }
 
-export function TurnTable({
+export const TurnTable = memo(TurnTableView);
+
+function TurnTableView({
   turns,
   turnIds,
   highlightTurnId,

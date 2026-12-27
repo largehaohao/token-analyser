@@ -25,8 +25,7 @@ export function SourceSwitcher({
   onShowAllTime,
 }: Props) {
   const label = SESSION_SOURCES.find((item) => item.id === source)!.label;
-  const sources = SESSION_SOURCES
-    .filter((item) => item.id === "all" || item.id !== "cursor")
+  const sources = [...SESSION_SOURCES]
     .sort((left, right) =>
       left.id === "all" ? -1 : right.id === "all" ? 1 : (loaded ? counts[right.id] : 0) - (loaded ? counts[left.id] : 0),
     );

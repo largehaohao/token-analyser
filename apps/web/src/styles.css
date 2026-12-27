@@ -840,17 +840,17 @@ button:not(:disabled):active,
 
 .swatch.uncached,
 .mix-seg.uncached {
-  background: var(--accent);
+  background: var(--color-input);
 }
 
 .swatch.cached,
 .mix-seg.cached {
-  background: var(--chart-blue);
+  background: var(--color-cache);
 }
 
 .swatch.output,
 .mix-seg.output {
-  background: var(--chart-violet);
+  background: var(--color-output);
 }
 
 .swatch.unpriced {
@@ -7196,7 +7196,7 @@ button.ledger-item:focus-visible {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    padding: 0;
+    padding: 8px;
     border: 0;
   }
   .temps-sensors-columns .temps-sensor-label { font-size: 11px; gap: 5px; }
@@ -7513,8 +7513,8 @@ button.ledger-item:focus-visible {
   left: 2px;
 }
 .hist-mode {
-  padding: 0 6px;
-  min-height: 18px;
+  padding: 0 7px;
+  min-height: 24px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--bg-raised);
@@ -7569,7 +7569,7 @@ button.ledger-item:focus-visible {
   background: var(--chart-violet);
 }
 [data-theme="dark"] .power-energy-seg.other {
-  background: var(--chart-cyan);
+  background: var(--color-neutral);
 }
 
 /* ---------- interactive row lift ---------- */

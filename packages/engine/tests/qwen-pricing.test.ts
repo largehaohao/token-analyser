@@ -126,6 +126,38 @@ describe("Qwen official price updates", () => {
     });
   });
 
+  it("keeps an ignored model's spec so restoring it can update again", async () => {
+    const dir = tempDir();
+    const card = baseCard();
+    const cardPath = writeCard(dir, card);
+
+    const update = await updateQwenPricesFromOfficial({
+      apiPricesPath: cardPath,
+      fetcher: officialFetcher(),
+      ignoredModels: ["qwen3.8-flash-next"],
+    });
+    expect(update.modelCount).toBe(0);
+    const ignored = JSON.parse(readFileSync(cardPath, "utf8")) as ApiPrices;
+    expect(ignored.qwen?.models).toEqual(card.qwen?.models);
+    expect(ignored.models["qwen3.8-flash-next"]).toEqual(card.models["qwen3.8-flash-next"]);
+
+    const restored = await updateQwenPricesFromOfficial({
+      apiPricesPath: cardPath,
+      fetcher: officialFetcher(),
+    });
+    expect(restored.modelCount).toBe(1);
+  });
+
+  it("names the missing price column with the code the page can explain", async () => {
+    const dir = tempDir();
+    const cardPath = writeCard(dir, baseCard());
+    const page = await (await officialFetcher()("https://example.test")).text();
+    await expect(updateQwenPricesFromOfficial({
+      apiPricesPath: cardPath,
+      fetcher: async () => new Response(page.replaceAll("输出单价", "单价")),
+    })).rejects.toThrow(/^qwen_pricing_output_price_missing$/);
+  });
+
   it("prefers the Beijing tab over the Singapore tab for the same model", async () => {
     const dir = tempDir();
     const cardPath = writeCard(dir, baseCard());

@@ -11,6 +11,8 @@ export type HardwareTopMeta = {
   windowPill?: string;
   hostPill?: string;
   statusText?: string;
+  /** Drives the header dot; a missing status is still connecting. */
+  status?: "ok" | "idle" | "error";
 };
 
 export function HardwarePage(props: {

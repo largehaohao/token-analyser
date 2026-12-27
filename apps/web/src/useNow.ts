@@ -13,8 +13,16 @@ function useTickingNow(intervalMs: number, enabled: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!enabled) return;
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
+    const tick = () => {
+      if (document.visibilityState !== "hidden") setNow(Date.now());
+    };
+    const id = window.setInterval(tick, intervalMs);
+    // A hidden tab skips ticks, so catch up the moment it is looked at again.
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [intervalMs, enabled]);
   return now;
 }

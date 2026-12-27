@@ -44,7 +44,8 @@ export const POWER_SERIES: {
   {
     key: "machine",
     label: "整机",
-    color: "var(--accent-primary)",
+    // Ink, not a second blue: the total must not read as the CPU line.
+    color: "var(--text-primary)",
     dash: "14 4 2 4",
   },
 ];

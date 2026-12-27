@@ -9,6 +9,11 @@ async function openSessions(page: Page) {
   await expect(page.locator(".session-reference")).toHaveText("s-poll");
 }
 
+/** The live stream re-reads on connect. Without it only the button can recover. */
+async function withoutLiveStream(page: Page) {
+  await page.route("**/stream", (route) => route.abort());
+}
+
 function gate() {
   let release!: () => void;
   const promise = new Promise<void>((resolve) => {
@@ -52,7 +57,7 @@ test("per-request TTFT and tok/s show recorded, calculated, and missing measurem
   await expect(page.locator(".turn-detail")).toContainText("解码时长");
   await requests.nth(0).getByRole("button").click();
   await expect(page.getByLabel("本次 LLM 请求性能")).toContainText("— s");
-  await expect(page.locator(".turn-detail")).toContainText("日志未记录本次请求的 TTFT");
+  await expect(page.locator(".turn-detail")).toContainText("日志未记录本次请求的首 token 等待时间");
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.locator(".turn-detail").screenshot({ path: testInfo.outputPath("request-performance-mobile.png") });
@@ -92,11 +97,11 @@ test("Fast pricing follows desktop tier changes and shows effective token rates"
   await expect(page.locator(".turn-fast")).toHaveText("Fast ×2");
   await page.locator(".turn-expand").first().click();
   await expect(page.getByLabel("Token 与费用明细")).toContainText("Fast ×2");
-  await expect(page.getByLabel("Token 单价")).toHaveText("每百万 token（credits）：未缓存输入 100 · 缓存输入 5 · 输出 500");
+  await expect(page.getByLabel("Token 单价")).toHaveText("单价（每百万 token · credits）：输入 100 · 缓存 5 · 输出 500");
   await page.locator(".turn-detail").screenshot({ path: testInfo.outputPath("fast-pricing-desktop.png") });
   await page.locator(".turn-expand").nth(1).click();
   await expect(page.getByLabel("Token 与费用明细")).toContainText("Standard ×1");
-  await expect(page.getByLabel("Token 单价")).toContainText("未缓存输入 50 · 缓存输入 2.5 · 输出 250");
+  await expect(page.getByLabel("Token 单价")).toContainText("输入 50 · 缓存 2.5 · 输出 250");
   await page.setViewportSize({ width: 375, height: 812 });
   await page.locator(".turn-expand").first().click();
   await expect(page.getByLabel("Token 单价")).toContainText("输出 500");
@@ -160,6 +165,7 @@ test("TTFT and tok/s render on overview and session details", async ({ page }, t
     } });
   });
   await openSessions(page);
+  await page.getByRole("tab", { name: "性能" }).click();
   await expect(page.getByTestId("ttft-value")).toHaveText("0.00 s");
   await expect(page.getByTestId("token-speed-value")).toHaveText("0.00 tok/s");
   await expect(page.getByTestId("request-duration-value")).toHaveText("0.00 s");
@@ -189,7 +195,7 @@ test("overview updates model pricing with visible loading and success states", a
     timeout: 10_000,
   });
   await page.getByRole("button", { name: "模型价格", exact: true }).click();
-  const button = page.getByRole("button", { name: "更新模型价格", exact: true });
+  const button = page.getByRole("button", { name: "更新价格", exact: true });
   await expect(button).toBeVisible();
   await button.click();
   await expect(button).toBeDisabled();
@@ -227,7 +233,7 @@ test("overview explains the price source that failed to respond", async ({
     timeout: 10_000,
   });
   await page.getByRole("button", { name: "模型价格", exact: true }).click();
-  await page.getByRole("button", { name: "更新模型价格", exact: true }).click();
+  await page.getByRole("button", { name: "更新价格", exact: true }).click();
   await expect(
     page.getByText(
       "已同步 千问 1 种模型价格（2026-10-19），Codex价格未更新（OpenAI 官网价格页无法访问），价格保持不变，并重新计算本地成本。",
@@ -307,6 +313,7 @@ test("overview loading reserves the header and reduced motion disables the spinn
 test("overview failure has a retry and retains navigation", async ({
   page,
 }) => {
+  await withoutLiveStream(page);
   await page.route("**/overview?**", (route) =>
     route.fulfill({ status: 503, json: { error: "test failure" } }),
   );
@@ -346,6 +353,7 @@ test("a failed background overview refresh preserves readable data", async ({
 test("failed lists and missing sessions have distinct recovery states", async ({
   page,
 }) => {
+  await withoutLiveStream(page);
   await page.route("**/sessions", (route) =>
     route.fulfill({ status: 503, json: { error: "test failure" } }),
   );
@@ -416,7 +424,7 @@ test("empty datasets explain how to start without looking like request failures"
   await page.getByRole("button", { name: "前往会话导入" }).click();
   await expect(page.getByRole("heading", { name: "还没有会话" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "选择文件", exact: true }),
+    page.getByRole("button", { name: "导入会话文件", exact: true }),
   ).toBeEnabled();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -459,7 +467,7 @@ test("import blocks duplicate drops, shows pending state, and opens historical r
   });
   await openSessions(page);
   await page.getByRole("button", { name: "5小时", exact: true }).click();
-  const picker = page.getByRole("button", { name: "选择文件", exact: true });
+  const picker = page.getByRole("button", { name: "导入会话文件", exact: true });
   // Layout coordinates exclude browser scroll anchoring after a range change.
   const pickerLayout = () => picker.evaluate((element) => ({
     x: element.offsetLeft, y: element.offsetTop,
@@ -524,7 +532,7 @@ test("import remains single-flight across navigation and completion respects the
   );
   await page.getByRole("link", { name: "会话明细", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "选择文件", exact: true }),
+    page.getByRole("button", { name: "导入会话文件", exact: true }),
   ).toBeDisabled();
   await expect(page.getByLabel("选择会话 JSONL 文件")).toBeDisabled();
   await expect(page.locator("#import-feedback")).toContainText(
@@ -587,7 +595,7 @@ test("uncertain import failure is actionable and never retries automatically", a
   });
   await expect(page.locator(".import-error")).toContainText("请先检查会话列表");
   await expect(
-    page.getByRole("button", { name: "选择文件", exact: true }),
+    page.getByRole("button", { name: "导入会话文件", exact: true }),
   ).toBeEnabled();
   await expect(page.locator("#import-feedback")).not.toContainText("已导入");
   expect(uploads).toBe(1);
@@ -683,7 +691,8 @@ for (const width of [1280, 390]) {
     await page.getByRole("button", { name: "全部", exact: true }).click();
     if (width <= 1023) await page.locator(".session-main").first().click();
     await expect(page.locator(".session-view")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "性能" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "性能" }).click();
+    await expect(page.getByTestId("ttft-value")).toBeVisible();
     expect((await audit()).violations).toEqual([]);
     await page.getByRole("tab", { name: /轮次详情/ }).click();
     await page.locator(".turn-expand").first().click();

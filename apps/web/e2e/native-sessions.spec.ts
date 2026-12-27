@@ -49,6 +49,7 @@ test("Claude, pi and Cursor imports show source, response, pricing basis and mis
     }
     await page.getByRole("tab", { name: /轮次详情/ }).click();
     await page.locator(".turn-expand").first().click();
+    await page.locator(".turn-detail").getByRole("tab", { name: "回复" }).click();
     await expect(page.locator(".turn-detail")).toContainText("README reviewed.");
     if (source === "claude") await expect(page.getByLabel("Token 单价")).toContainText("USD");
     if (source === "pi") await expect(page.locator(".turn-detail")).toContainText("日志费用");
@@ -93,6 +94,7 @@ test("pi times model requests and Cursor shows the context meter it records", as
     buffer: Buffer.from(readFileSync(path.join(fixtureDir, "pi.jsonl"), "utf8")),
   });
   await expect(page.locator("#import-feedback")).toContainText("已导入 pi.jsonl");
+  await page.getByRole("tab", { name: "性能" }).click();
   await expect(page.getByTestId("token-speed-value")).toHaveText("5.00 tok/s");
   await expect(page.getByTestId("ttft-value")).toHaveText("— s");
   await expect(page.getByTestId("request-duration-value")).toHaveText("2.00 s");
@@ -129,6 +131,7 @@ test("pi times model requests and Cursor shows the context meter it records", as
   await expect(page.locator("#import-feedback")).toContainText("已导入 cursor.jsonl");
   await page.locator("summary").filter({ hasText: "上下文与会话信息" }).click();
   await expect(page.getByTestId("context-meter-value")).toContainText("24,556 / 200,000");
+  await page.getByRole("tab", { name: "性能" }).click();
   await expect(page.getByTestId("token-speed-value")).toHaveText("— tok/s");
   await expect(page.getByTestId("request-duration-value")).toHaveText("— s");
   const overview = await (await page.request.get("/overview?range=all")).json();
@@ -177,7 +180,7 @@ test("historical sessions stay discoverable and missing sources explain how to i
   await expect(page.locator(".session-main").first()).toBeVisible();
   await sourceChip(page, "claude").click();
   await expect(page.locator(".session-list")).toContainText("未发现 Claude Code 会话记录");
-  await expect(page.getByRole("button", { name: "选择文件", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "导入会话文件", exact: true })).toBeEnabled();
 });
 
 test("changing sources rejects late overview data for the previous source", async ({ page }) => {

@@ -9,7 +9,7 @@ Token Analyser is a local usage ledger for Codex users. It follows the existing 
 | Domain                         | Maintained source                                                                        | UI consequence                                                                  | Reviewed   |
 | ------------------------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------- |
 | Local access and privacy       | `docs/superpowers/specs/2026-08-27-agent-token-monitor-design.md`, Decisions / Non-goals | No account, telemetry, cloud hosting, or remote font requests                   | 2026-08-31 |
-| Import lifecycle and retention | `README.md`, `packages/engine/src/server.ts`                                             | Local imports persist; existing files are not overwritten; no delete UI         | 2026-08-31 |
+| Import lifecycle and retention | `README.md`, `packages/engine/src/server.ts`                                             | Local imports persist; existing files are not overwritten; a list row can be removed after confirmation, agent logs are never deleted         | 2026-08-31 |
 | Usage and estimates            | `README.md`, product brief, existing `format.ts`, `config/api-prices.json`              | Retain dated estimate disclaimer; unknown prices remain `—`; priced IDs stay explicit, aliases declared in config | 2026-10-19 |
 | Waste updates                  | Product brief, `PATCH /sessions/:id/waste-toggles`                                       | Only analysis preferences change; same turn counts once                         | 2026-08-31 |
 | Existing navigation and locale | `App.tsx`, `session-navigation.ts`, `index.html`                                         | Overview, session selector/detail, Chinese copy, local state                    | 2026-08-31 |
@@ -30,7 +30,7 @@ The older brief's classification list is refined by the maintained README and cu
 | Analysis surface | `LedgerHero.tsx`, `LedgerStrip.tsx`, `TrendPanel.tsx`, `OverviewPanels.tsx`, `Histogram.tsx`, `visual-metrics.ts`, `perf-buckets.ts`, `session-range.ts` | Engine overview payload; this contract | Hero total, comparison and sparkline / secondary figures / daily trend and windowed session ranking / donut composition / behaviour ranking / histograms | Fixed-bucket tests, comparison-window tests, `visual-metrics` unit tests, chart `srTable`, keyboard tooltip tests |
 | Performance     | `PerformanceMetrics.tsx`, `ContextMeter.tsx`, `performance.ts`        | This contract; session API      | Agent-task basis / per-request basis / not recorded  | Basis label, unavailable-reason, context-meter tests   |
 
-No custom select/listbox or date-picker popup, bulk table selection, toast, modal, authentication, or delete capability is present. The hardware electricity preview uses native datetime-local inputs. Segmented buttons are not listboxes; disclosure and inline feedback do not need a modal or toast system.
+No custom select/listbox or date-picker popup, bulk table selection, toast, or authentication is present. Two native modal dialogs exist: the shortcut list, and the confirmation for removing one session from the ledger. Removal keeps the agent’s original logs, says so, cannot be dismissed while the request is in flight, and returns focus to the row’s ⋯ button. The row menu is a real `menu`: arrow keys, Home/End and Escape stay inside it, it is clamped to the viewport, and closing it returns focus to its trigger. The hardware electricity preview uses native datetime-local inputs. Segmented buttons are not listboxes; disclosure and inline feedback do not need a modal or toast system.
 
 ## Measurement basis
 
@@ -166,7 +166,7 @@ Top-level navigation uses real hash links with `aria-current`. Route, tab and th
 
 The document scrolls naturally. On desktop the session selector can scroll independently; on narrow screens it remains a bounded region above the detail. The turn table scrolls horizontally with an explicit cue and vertically within its own frame. Full evidence remains reachable at 360px and reduced motion. The narrow header is not sticky, so it cannot cover the focused field or evidence.
 
-Long model names and session IDs wrap where needed; row previews may truncate because explicit details expose the complete value. Turn timestamps retain exact date/time access. The top-level route change focuses its heading; selecting a session keeps list focus. Ctrl/Command+K focuses session search without intercepting IME or typing. No global single-character shortcuts.
+Long model names and session IDs wrap where needed; row previews may truncate because explicit details expose the complete value. Turn timestamps retain exact date/time access. The top-level route change focuses its heading; selecting a session keeps list focus. Ctrl/Command+K focuses session search without intercepting IME or typing. Single-character shortcuts (listed under `?`) ignore typing, IME, modifier keys, an open row menu and any open dialog; `?` alone also closes its own dialog. A copy action announces success only after the clipboard accepted the text.
 
 ## Feedback and async resilience
 
@@ -188,7 +188,7 @@ There are no unsaved text-edit forms, sensitive-value fields, clipboard operatio
 
 Required checks: web TypeScript, engine and web unit tests, production build, Playwright against isolated fixture ports, token drift check, and DESIGN.md lint. The Frontend Design Premium strict audit is run by the auditor against this contract.
 
-Compare overview and session detail in both light and dark themes (header toggle, persisted preference, and `prefers-color-scheme` fallback) at desktop and 390px. Exercise normal, loading (reserved geometry placeholders), zero data, no matches, read failure/retry, stale requests, import validation/single-flight/success/failure, toggle failure, keyboard, Back/reload, long text, reduced motion (count-ups, flashes, bar growth, curve morphs and view transitions must all land immediately; computed `animation-duration` / `transition-duration` on data surfaces must be `0s`), and global scrollbar styles. No Japanese market, dropdown popup, auth, delete, or payment verification is applicable.
+Compare overview and session detail in both light and dark themes (header toggle, persisted preference, and `prefers-color-scheme` fallback) at desktop and 390px. Exercise normal, loading (reserved geometry placeholders), zero data, no matches, read failure/retry, stale requests, import validation/single-flight/success/failure, toggle failure, keyboard, Back/reload, long text, reduced motion (count-ups, flashes, bar growth, curve morphs and view transitions must all land immediately; computed `animation-duration` / `transition-duration` on data surfaces must be `0s`), and global scrollbar styles. No Japanese market, dropdown popup, auth, or payment verification is applicable.
 
 ## Hardware electricity preview
 

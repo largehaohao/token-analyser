@@ -20,7 +20,7 @@ import type { SessionSnapshot, WasteToggleId } from "./types.ts";
 
 /** Bump when the dump shape or rebuild assumptions change. */
 /** Bump when persisted snapshots must be rebuilt (parser / schema changes). */
-export const STORE_DUMP_VERSION = 4;
+export const STORE_DUMP_VERSION = 5;
 
 export type FileFingerprint = {
   inode: number;

@@ -18,6 +18,7 @@ const READ_COMMANDS = new Set([
 const SEARCH_COMMANDS = new Set(["rg", "grep", "ag", "ack"]);
 
 const ENVIRONMENT_COMMANDS = new Set([
+  "cd",
   "pwd",
   "ls",
   "exa",
@@ -117,7 +118,8 @@ function tokensOf(command: string): string[] {
   let escaped = false;
   for (const char of command.trim()) {
     if (escaped) {
-      token += char;
+      // A backslash-newline is a line continuation, not part of the word.
+      if (char !== "\n") token += char;
       escaped = false;
       continue;
     }
@@ -202,8 +204,26 @@ function unwrapCommand(command: string): string {
   return trimmed;
 }
 
+/** `<<EOF`, `<<-'EOF'`; a here-string (`<<<`) has no body. */
+const HEREDOC_START = /^<<(?!<)-?\s*(?:'([^']+)'|"([^"]+)"|\\?([\w.-]+))/;
+
+/** Index of the last character of the heredoc bodies that start after `newline`. */
+function skipHeredocBodies(command: string, newline: number, delimiters: string[]): number {
+  let at = newline + 1;
+  for (const delimiter of delimiters) {
+    while (at < command.length) {
+      const end = command.indexOf("\n", at);
+      const line = command.slice(at, end < 0 ? undefined : end);
+      at = end < 0 ? command.length : end + 1;
+      if (line.replace(/^\t+/, "").trimEnd() === delimiter) break;
+    }
+  }
+  return at - 1;
+}
+
 function splitConnectors(command: string): string[] {
   const parts: string[] = [];
+  const heredocs: string[] = [];
   let current = "";
   let quote: "'" | '"' | null = null;
   let escaped = false;
@@ -215,6 +235,9 @@ function splitConnectors(command: string): string[] {
       continue;
     }
     if (char === "\\" && quote !== "'") {
+      // Keep the escape: each segment is tokenised again, and `"a\"b"` would
+      // otherwise reach the tokeniser as an unbalanced quote.
+      current += char;
       escaped = true;
       continue;
     }
@@ -237,7 +260,24 @@ function splitConnectors(command: string): string[] {
       i += 1;
       continue;
     }
-    if (char === "|" || char === ";") {
+    if (char === "<") {
+      const heredoc = command[i - 1] === "<" ? null : HEREDOC_START.exec(command.slice(i));
+      if (heredoc) {
+        heredocs.push((heredoc[1] ?? heredoc[2] ?? heredoc[3])!);
+        current += heredoc[0];
+        i += heredoc[0].length - 1;
+        continue;
+      }
+    }
+    // The body of a heredoc is data for the command above it, not more commands.
+    if (char === "\n" && heredocs.length > 0) i = skipHeredocBodies(command, i, heredocs.splice(0));
+    // `>|` forces an overwrite, `>&` / `&>` redirect: none of them separates.
+    const separates =
+      char === ";" ||
+      char === "\n" ||
+      (char === "|" && command[i - 1] !== ">") ||
+      (char === "&" && command[i - 1] !== ">" && command[i + 1] !== ">");
+    if (separates) {
       if (current.trim()) parts.push(current.trim());
       current = "";
       continue;
@@ -245,11 +285,15 @@ function splitConnectors(command: string): string[] {
     current += char;
   }
   if (current.trim()) parts.push(current.trim());
-  return parts;
+  return parts.filter((part) => !part.startsWith("#"));
 }
 
 function segmentsOf(command: string): string[] {
-  return splitConnectors(unwrapCommand(command));
+  const segments = splitConnectors(unwrapCommand(command));
+  // `cd app && pnpm test` is a test run: changing directory says nothing about
+  // the work, unless it is all the command does.
+  const work = segments.filter((segment) => !/^cd(?:\s|$)/.test(segment));
+  return work.length > 0 ? work : segments;
 }
 
 function isSimpleRead(command: string): boolean {
@@ -392,6 +436,22 @@ export function isToolingCommand(command: string): boolean {
   return segments.length > 0 && segments.every(isSimpleTooling);
 }
 
+/** Drop `2>&1`, `2> file`, `<<EOF` and `<<< text` so they are not taken for paths. */
+function withoutRedirects(tokens: string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (/^(?:\d*|&)>{1,2}(?:&(?:\d+|-)|\/dev\/null)$/.test(token)) continue;
+    if (/^<<-?[^<]/.test(token)) continue;
+    if (/^(?:(?:\d*|&)>{1,2}|<<-?|<<<)$/.test(token)) {
+      i += 1;
+      continue;
+    }
+    kept.push(token);
+  }
+  return kept;
+}
+
 export function extractReadPaths(command: string): string[] {
   const paths: string[] = [];
   for (const segment of segmentsOf(command)) {
@@ -402,7 +462,7 @@ export function extractReadPaths(command: string): string[] {
 
 function extractReadPathsFromSegment(command: string): string[] {
   const trimmed = command.trim();
-  const commandParts = commandTokens(trimmed);
+  const commandParts = withoutRedirects(commandTokens(trimmed));
   if (
     path.basename(commandParts[0] ?? "") === "sed" &&
     commandParts[1] === "-n"
@@ -419,7 +479,7 @@ function extractReadPathsFromSegment(command: string): string[] {
   const binary = binaryName(trimmed);
   if (!READ_COMMANDS.has(binary)) return [];
 
-  const tokens = commandTokens(trimmed).slice(1);
+  const tokens = commandParts.slice(1);
   const nonFlags: string[] = [];
   const valueFlags = new Set(["-n", "--lines", "-c", "--bytes", "-A", "-B", "-C"]);
   for (let i = 0; i < tokens.length; i++) {
@@ -451,6 +511,12 @@ export function isWriteCommand(command: string): boolean {
   return segmentsOf(command).some(isSimpleMutation);
 }
 
+/**
+ * What may follow `>` without writing a file: a descriptor copy (`2>&1`,
+ * `>&-`) or the null device. Agents append these to almost every command.
+ */
+const HARMLESS_REDIRECT = /^(?:&(?:\d+|-)(?![\w./-])|[>|]?\s*\/dev\/null(?![\w./-]))/;
+
 function hasUnquotedOutputRedirect(command: string): boolean {
   let quote: "'" | '"' | null = null;
   let escaped = false;
@@ -471,7 +537,10 @@ function hasUnquotedOutputRedirect(command: string): boolean {
     if (char === "'" || char === '"') {
       quote = char;
     } else if (char === ">") {
-      return true;
+      const rest = command.slice(i + 1);
+      const harmless = HARMLESS_REDIRECT.exec(rest);
+      if (!harmless) return true;
+      i += harmless[0].length;
     }
   }
   return false;

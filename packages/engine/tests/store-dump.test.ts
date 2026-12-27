@@ -28,6 +28,9 @@ import {
 import {
   closeStoreDb,
   readStoredToggles,
+  clearDerivedStoreData,
+  readRemoteSyncState,
+  writeRemoteSyncState,
   writeStoredToggle,
 } from "../src/store-db.ts";
 import { DEFAULT_WASTE_TOGGLES } from "../src/types.ts";
@@ -50,6 +53,14 @@ afterEach(() => {
 });
 
 describe("SessionStore dump", () => {
+  it("keeps sync status when derived data is cleared", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "store-clear-"));
+    writeRemoteSyncState(dir, '{"ok":true}');
+    clearDerivedStoreData(dir);
+    expect(readRemoteSyncState(dir)).toBe('{"ok":true}');
+    closeStoreDb(dir);
+  });
+
   it("restores unchanged historical sessions without re-reading the jsonl", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "store-dump-"));
     const cacheDir = path.join(dir, "cache");

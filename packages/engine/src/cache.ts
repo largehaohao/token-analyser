@@ -18,7 +18,7 @@ import {
 } from "./store-db.ts";
 
 // v19 records finalized JSONL tail errors and corrected OpenCode usage/timing.
-export const CACHE_VERSION = 19;
+export const CACHE_VERSION = 20;
 
 export function cacheDir(home?: string): string {
   return legacyCacheDir(home ?? tokenAnalyserHome());

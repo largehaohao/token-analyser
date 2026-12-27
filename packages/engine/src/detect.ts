@@ -147,6 +147,9 @@ function detectCompactionLoop(
     .sort((a, b) => a - b);
 
   const compactionTurns: Turn[] = [];
+  // Every compaction looks at every earlier turn again; tokenise each turn once.
+  const endedAtOf = compactTimes.length > 0 ? turns.map((turn) => Date.parse(turn.endedAt)) : [];
+  const pathsOf = compactTimes.length > 0 ? turns.map(pathsReadInTurn) : [];
 
   for (let ci = 0; ci < compactTimes.length; ci++) {
     const compactAt = compactTimes[ci]!;
@@ -154,18 +157,19 @@ function detectCompactionLoop(
       ci + 1 < compactTimes.length ? compactTimes[ci + 1]! : Number.POSITIVE_INFINITY;
 
     const pathsBefore = new Set<string>();
-    for (const turn of turns) {
-      if (Date.parse(turn.endedAt) >= compactAt) break;
-      for (const targetPath of pathsReadInTurn(turn)) {
+    for (let ti = 0; ti < turns.length; ti++) {
+      if (endedAtOf[ti]! >= compactAt) break;
+      for (const targetPath of pathsOf[ti]!) {
         pathsBefore.add(targetPath);
       }
     }
 
-    for (const turn of turns) {
-      const endedAt = Date.parse(turn.endedAt);
+    for (let ti = 0; ti < turns.length; ti++) {
+      const turn = turns[ti]!;
+      const endedAt = endedAtOf[ti]!;
       if (endedAt <= compactAt || endedAt >= nextCompactAt) continue;
       if (turn.bucket !== "reread") continue;
-      if (pathsReadInTurn(turn).some((targetPath) => pathsBefore.has(targetPath))) {
+      if (pathsOf[ti]!.some((targetPath) => pathsBefore.has(targetPath))) {
         addLabel(turn, "compaction_loop");
         compactionTurns.push(turn);
       }
