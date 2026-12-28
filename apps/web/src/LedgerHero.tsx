@@ -186,7 +186,11 @@ export function LedgerHero({
         </span>
         <span className="ledger-hero-meta">
           {previousLabel && <span className={`ledger-delta ${comparison.direction}`}>{comparison.text}</span>}
-          <span>{dated.length} 天统计窗口</span>
+          <span>
+            {dated.length === overview.days.length
+              ? `${dated.length} 天统计窗口`
+              : `全部记录 · 曲线为最近 ${dated.length} 天`}
+          </span>
           {peakDay && (
             onDrillDay ? (
               <button

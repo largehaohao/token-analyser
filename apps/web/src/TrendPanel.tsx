@@ -164,6 +164,7 @@ export function TrendPanel({
   // explicitly labelled axis instead of a hidden second scale.
   const overlayMax = mode === "cumulative" ? chartMax(overlay ?? []) : max;
   const calendar = heatCalendar(days, metric);
+  const dates = overview?.days.map((day) => day.date) ?? [];
   const label = (value: number | null) =>
     value == null ? "—" : formatChartNumber(value, metric);
   const readingForDate = (date: string) => {
@@ -174,7 +175,7 @@ export function TrendPanel({
     <Panel role="region" className="chart-card trend-panel" data-testid="trend-chart" aria-label="每日支出趋势">
       <div className="chart-head">
         <div>
-          <h3 className="chart-title">每日用量趋势</h3>
+          <h2 className="chart-title">每日用量趋势</h2>
         </div>
         <div className="chart-head-controls">
           <ModelFilterSelect
@@ -429,7 +430,6 @@ export function TrendPanel({
               </div>
               <div className="labels">
                 {overview.days.map((day, index) => {
-                  const dates = overview.days.map((d) => d.date);
                   const count = dates.length;
                   const mobileLabeled =
                     count <= 6 ||

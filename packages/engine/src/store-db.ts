@@ -356,7 +356,8 @@ export function clearDerivedStoreData(home?: string): void {
   try {
     db.exec("DELETE FROM sources");
     db.exec("DELETE FROM fingerprints");
-    db.exec("DELETE FROM meta");
+    // Sync status and the prune clock are not derived from the snapshots.
+    db.exec("DELETE FROM meta WHERE key NOT IN ('remote_sync', 'cache_pruned_at')");
     db.exec("COMMIT");
   } catch (err) {
     try {

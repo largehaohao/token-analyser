@@ -407,11 +407,19 @@ function allTimestamps(parts: Map<keyof typeof DEFAULT_TEMP_QUERIES, RangeSeries
   return [...set].sort((a, b) => a - b);
 }
 
+/** One lookup table per series: history reads every series at every timestamp. */
+const valuesByTimestamp = new WeakMap<RangeSeries, Map<number, number | null>>();
+
 function valueAtTs(entry: RangeSeries, ts: number): number | null {
-  for (const [t, raw] of entry.values ?? []) {
-    if (t === ts) return parseNumber(raw);
+  let values = valuesByTimestamp.get(entry);
+  if (!values) {
+    values = new Map();
+    for (const [t, raw] of entry.values ?? []) {
+      if (!values.has(t)) values.set(t, parseNumber(raw));
+    }
+    valuesByTimestamp.set(entry, values);
   }
-  return null;
+  return values.get(ts) ?? null;
 }
 
 function tempMapAtTsWithConfig(gpuTemp: RangeSeries[] | undefined, ts: number, config: TempRuntimeConfig): Map<string, Map<string, number | null>> {

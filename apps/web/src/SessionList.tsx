@@ -1,10 +1,12 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { copyText } from "./clipboard";
+import { isModalOpen } from "./modal";
+import { sortSessions, type SessionSortMode } from "./session-sort";
 import type { SessionListItem } from "./api";
 import { MixBar } from "./MixBar";
 import {
   activityTimestamp,
   cacheHitRatio,
-  costValue,
   formatCompactTokens,
   formatCostTokens,
   sourceLabel,
@@ -40,7 +42,6 @@ import { sourceColor, sourceEmptyCopy, type SessionSourceFilter } from "./sessio
 const EMPTY_RANGE_COPY = "该时间范围内没有会话";
 const SESSION_SORT_KEY = "token-analyser:session-sort";
 
-type SessionSortMode = "recent" | "cost" | "waste";
 type ContextBucketId = "tools" | "skills";
 
 function readSortPref(): SessionSortMode {
@@ -98,32 +99,6 @@ type SessionContextMenuState = {
   y: number;
 };
 
-async function copyText(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to legacy selection copy.
-    }
-  }
-  if (typeof document === "undefined") return false;
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export function SessionList({
   source,
   sessions,
@@ -163,6 +138,7 @@ export function SessionList({
   const restoredScroll = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLElement | null>(null);
   const [contextMenu, setContextMenu] = useState<SessionContextMenuState | null>(null);
   const listIdentity = useMemo(() => sessionListIdentity(sessions), [sessions]);
 
@@ -175,9 +151,23 @@ export function SessionList({
     }
   }
 
-  useEffect(() => {
+  /** Close and hand focus back to the card the menu belongs to. */
+  function closeContextMenu() {
+    menuTriggerRef.current?.focus({ preventScroll: true });
+    setContextMenu(null);
+  }
+
+  // Before paint: the menu must never be seen at its unclamped position.
+  useLayoutEffect(() => {
     if (!contextMenu) return;
-    contextMenuRef.current?.focus({ preventScroll: true });
+    const menu = contextMenuRef.current;
+    if (menu) {
+      // The item count varies, so clamp with the size it really has.
+      const { width, height } = menu.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(contextMenu.x, window.innerWidth - width - 8))}px`;
+      menu.style.top = `${Math.max(8, Math.min(contextMenu.y, window.innerHeight - height - 8))}px`;
+      menu.focus({ preventScroll: true });
+    }
     function onPointerDown(event: PointerEvent) {
       if (contextMenuRef.current?.contains(event.target as Node)) return;
       setContextMenu(null);
@@ -185,7 +175,7 @@ export function SessionList({
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        setContextMenu(null);
+        closeContextMenu();
       }
     }
     function dismiss() {
@@ -223,17 +213,7 @@ export function SessionList({
             .some((value) => String(value).toLowerCase().includes(q)),
         )
       : sessions;
-    if (sortMode === "recent") return matched;
-    return [...matched].sort((a, b) => {
-      if (sortMode === "cost") {
-        const av = costValue(a.cost, unit) ?? a.cost.raw;
-        const bv = costValue(b.cost, unit) ?? b.cost.raw;
-        return bv - av;
-      }
-      const av = costValue(a.waste, unit) ?? a.waste.raw;
-      const bv = costValue(b.waste, unit) ?? b.waste.raw;
-      return bv - av;
-    });
+    return sortMode === "recent" ? matched : sortSessions(matched, sortMode, unit);
   }, [sessions, query, sortMode, unit]);
 
   const previousQuery = useRef(query);
@@ -294,6 +274,7 @@ export function SessionList({
   useEffect(() => {
     function onWindowKey(e: KeyboardEvent) {
       if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (contextMenuRef.current || isModalOpen()) return;
       const target = e.target;
       const inEditable =
         target instanceof HTMLInputElement ||
@@ -634,30 +615,24 @@ export function SessionList({
                       className="session-card"
                       onContextMenu={(event) => {
                         event.preventDefault();
-                        const maxX = Math.max(8, window.innerWidth - 220);
-                        const maxY = Math.max(8, window.innerHeight - 140);
-                        setContextMenu({
-                          session: s,
-                          x: Math.max(8, Math.min(event.clientX, maxX)),
-                          y: Math.max(8, Math.min(event.clientY, maxY)),
-                        });
+                        menuTriggerRef.current = event.currentTarget.querySelector<HTMLElement>(
+                          ".session-card-menu-btn",
+                        );
+                        setContextMenu({ session: s, x: event.clientX, y: event.clientY });
                       }}
                     >
                       <button
                         type="button"
                         className="session-card-menu-btn"
                         aria-label={`操作会话 ${s.nickname ?? s.id}`}
+                        aria-haspopup="menu"
+                        aria-expanded={contextMenu?.session.id === s.id}
                         title="会话操作"
                         onClick={(event) => {
                           event.stopPropagation();
                           const rect = event.currentTarget.getBoundingClientRect();
-                          const maxX = Math.max(8, window.innerWidth - 220);
-                          const maxY = Math.max(8, window.innerHeight - 140);
-                          setContextMenu({
-                            session: s,
-                            x: Math.max(8, Math.min(rect.right - 224, maxX)),
-                            y: Math.max(8, Math.min(rect.bottom + 4, maxY)),
-                          });
+                          menuTriggerRef.current = event.currentTarget;
+                          setContextMenu({ session: s, x: rect.right - 224, y: rect.bottom + 4 });
                         }}
                       >
                         ⋯
@@ -821,6 +796,13 @@ export function SessionList({
           tabIndex={-1}
           style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
           onKeyDown={(event) => {
+            // The list around the menu also steps on arrows; these are the menu's.
+            event.stopPropagation();
+            if (event.key === "Tab") {
+              event.preventDefault();
+              closeContextMenu();
+              return;
+            }
             if (
               event.key !== "ArrowDown" &&
               event.key !== "ArrowUp" &&
@@ -862,7 +844,7 @@ export function SessionList({
             className="session-context-item"
             onClick={() => {
               const target = contextMenu.session;
-              setContextMenu(null);
+              closeContextMenu();
               const hit = cacheHitRatio(target.cost);
               const summary = [
                 `会话：${target.nickname ?? target.id}`,
@@ -886,7 +868,7 @@ export function SessionList({
             className="session-context-item"
             onClick={() => {
               const target = contextMenu.session;
-              setContextMenu(null);
+              closeContextMenu();
               void copyText(target.id).then((copied) => {
                 onNotify?.(copied ? `已拷贝会话 ID：${target.id}` : `拷贝失败，请手动复制：${target.id}`);
               });
@@ -902,7 +884,7 @@ export function SessionList({
               className="session-context-item"
               onClick={() => {
                 const target = contextMenu.session;
-                setContextMenu(null);
+                closeContextMenu();
                 if (!target.cwd) return;
                 void copyText(target.cwd).then((copied) => {
                   onNotify?.(copied ? `已拷贝项目路径：${target.cwd}` : `拷贝失败，请手动复制：${target.cwd}`);
@@ -920,7 +902,7 @@ export function SessionList({
             className="session-context-item is-danger"
             onClick={() => {
               const target = contextMenu.session;
-              setContextMenu(null);
+              closeContextMenu();
               onDeleteSession?.(target);
             }}
           >

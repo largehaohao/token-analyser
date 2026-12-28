@@ -38,7 +38,8 @@ test("hardware energy follows its range and price without entering token costs",
     .locator(".power-hero-value")
     .first()
     .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  expect(heroFontSize).toBeGreaterThanOrEqual(28);
+  // 摘要改为四格并列后数字为 20px，仍须明显大于 12–14px 的说明文字。
+  expect(heroFontSize).toBeGreaterThanOrEqual(20);
   const range = page.getByRole("group", { name: "时间范围" });
   await expect(range.getByRole("button", { name: "近1小时", exact: true })).toHaveAttribute(
     "aria-pressed",

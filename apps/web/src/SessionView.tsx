@@ -19,6 +19,7 @@ import {
   unpricedRawFromTurns,
   wasteShare,
 } from "./format";
+import { copyText } from "./clipboard";
 import { ContextProfileCard } from "./ContextProfile";
 import {
   CostTree,
@@ -93,6 +94,17 @@ export function SessionView({
   const [copiedField, setCopiedField] = useState<"cwd" | "id" | "summary" | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const contextRef = useRef<HTMLDivElement>(null);
+
+  function copyField(field: "cwd" | "id" | "summary", text: string, notice?: string) {
+    void copyText(text).then((copied) => {
+      if (!copied) {
+        onNotify?.("复制失败：浏览器不允许访问剪贴板，请手动选择文字复制");
+        return;
+      }
+      flashCopied(field);
+      if (notice) onNotify?.(notice);
+    });
+  }
 
   function flashCopied(field: "cwd" | "id" | "summary") {
     setCopiedField(field);
@@ -198,7 +210,10 @@ export function SessionView({
   const totalFlash = useFlashOnChange(snapshot.cost.raw);
   const wasteFlash = useFlashOnChange(snapshot.waste.raw);
 
-  const resolvedPerf = resolvePerformance(snapshot.performance, turns, taskTimings);
+  const resolvedPerf = useMemo(
+    () => resolvePerformance(snapshot.performance, turns, taskTimings),
+    [snapshot.performance, turns, taskTimings],
+  );
   const perfCopy = performanceCopy(resolvedPerf, snapshot.source);
   const requestDuration = formatPerformanceDuration(resolvedPerf.requestDurationMs);
   const taskDuration = formatPerformanceDuration(resolvedPerf.taskDurationMs);
@@ -230,11 +245,7 @@ export function SessionView({
       ...(snapshot.cwd ? [`目录：${snapshot.cwd}`] : []),
       `ID：${snapshot.id}`,
     ];
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(lines.join("\n")).catch(() => {});
-    }
-    flashCopied("summary");
-    onNotify?.(`已复制会话摘要：${snapshot.nickname ?? snapshot.id}`);
+    copyField("summary", lines.join("\n"), `已复制会话摘要：${snapshot.nickname ?? snapshot.id}`);
   }
 
   return (
@@ -293,10 +304,7 @@ export function SessionView({
                   className={`session-project-path${copiedField === "cwd" ? " is-copied" : ""}`}
                   title={`点击拷贝项目路径：${snapshot.cwd}`}
                   onClick={() => {
-                    if (navigator.clipboard?.writeText) {
-                      void navigator.clipboard.writeText(snapshot.cwd!).catch(() => {});
-                    }
-                    flashCopied("cwd");
+                    copyField("cwd", snapshot.cwd!);
                   }}
                 >
                   <Icon name="folder" />
@@ -321,10 +329,7 @@ export function SessionView({
               className={`btn btn-sm session-reference${copiedField === "id" ? " is-copied" : ""}`}
               title={copiedField === "id" ? "已复制会话 ID" : snapshot.id}
               onClick={() => {
-                if (navigator.clipboard?.writeText) {
-                  void navigator.clipboard.writeText(snapshot.id).catch(() => {});
-                }
-                flashCopied("id");
+                copyField("id", snapshot.id);
               }}
             >
               <Icon name={copiedField === "id" ? "check" : "copy"} />
@@ -431,11 +436,9 @@ export function SessionView({
         />
         <div className="hero-mix-foot">
           <div className="headline-legend">
-            <span><span className="swatch useful" /> 有效消耗 {formatPercent(Math.max(0, 100 - (snapshot.cost.raw > 0 ? (100 * snapshot.waste.raw) / snapshot.cost.raw : 0)))}</span>
-            <span><span className="swatch waste" /> 疑似可优化 {unitWaste}</span>
-            {unit !== "tokens" && unitWaste !== tokenWaste && (
-              <span className="legend-note">token {tokenWaste}</span>
-            )}
+            <span><span className="swatch useful" /> 其余用量 {formatPercent(Math.max(0, 100 - (snapshot.cost.raw > 0 ? (100 * snapshot.waste.raw) / snapshot.cost.raw : 0)))}</span>
+            <span><span className="swatch waste" /> 疑似可优化 {tokenWaste}</span>
+            {unit !== "tokens" && <span className="legend-note">按 token 计</span>}
           </div>
           <div className="hero-perf-inline mono" aria-label="响应性能摘要">
             <span title={perfCopy.ttftNote}>

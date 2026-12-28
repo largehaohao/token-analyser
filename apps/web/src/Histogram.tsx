@@ -167,8 +167,7 @@ export function Histogram({
             index === 0 ||
             index === data.ticks.length - 1 ||
             tick === "100" ||
-            tick === "200" ||
-            tick === "300";
+            tick === "200";
           return (
             <span
               key={`${tick}-${index}`}

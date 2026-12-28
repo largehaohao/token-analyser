@@ -93,7 +93,7 @@ test("ledger and composition preserve percentages, unpriced overlap, and USD cos
   const money = page.locator(".ledger-item").filter({ has: page.locator(".ledger-label", { hasText: "预估费用" }) });
   await expect(money).toContainText("$10.00");
   await expect(money).toContainText("USD");
-  await expect(page.locator(".comp-rows .comp-pct")).toHaveText(["50.0%", "50.0%"]);
+  await expect(page.locator(".donut-legend-pct")).toHaveText(["25.0%", "25.0%", "50.0%"]);
   await expect(page.getByTestId("composition-panel")).toContainText("100");
   await expect(page.getByTestId("composition-panel")).toContainText("已包含在输入和输出中");
   await expect(page.locator(".hist-head .c")).toHaveText([
@@ -235,11 +235,13 @@ test("output-speed histogram buckets: ≤40, 10-wide steps to 300, then >300", a
   await mockOverview(page, data);
   const speed = page.locator(".hist-card").nth(1).locator(".hist");
   await expect(speed.locator(".hb")).toHaveCount(28);
-  expect(await speed.locator(".hist-tick").allInnerTexts()).toEqual([
-    "≤40", "50", "60", "70", "80", "90", "100", "110", "120", "130", "140",
-    "150", "160", "170", "180", "190", "200", "210", "220", "230", "240",
-    "250", "260", "270", "280", "290", "300", ">300",
-  ]);
+  // 28 个桶挤不下每一份刻度：轴上只留锚点，逐桶区间由提示给出。
+  const ticks = speed.locator(".hist-tick");
+  await expect(ticks).toHaveCount(28);
+  expect((await ticks.allInnerTexts()).filter((text) => text.trim())).toEqual(["≤40", "100", "200", ">300"]);
+  for (const text of ["≤40", "100", "200", ">300"]) {
+    await expect(ticks.filter({ hasText: text }).first()).toBeVisible();
+  }
   // 轴只标边界，占比与完整区间名只在悬停/点按柱体时出现。
   await expect(speed.locator(".hb").nth(1)).toHaveAttribute("title", /^40–50 tok\/s · 0 轮/);
   await expect(speed.locator(".hb").nth(21)).toHaveAttribute("title", /^240–250 tok\/s · 1 轮/);

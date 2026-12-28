@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { TreeNode } from "./api";
 import { treeAppearance } from "./buckets";
 import { useUnit } from "./UnitContext";
@@ -207,7 +207,9 @@ function ancestorIds(root: TreeNode, id: string): string[] {
   return path;
 }
 
-export function CostTree({ tree, selectedNodeId, onSelect }: Props) {
+export const CostTree = memo(CostTreeView);
+
+function CostTreeView({ tree, selectedNodeId, onSelect }: Props) {
   const [showEmpty, setShowEmpty] = useState(false);
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(
     () => new Set([tree.id]),
