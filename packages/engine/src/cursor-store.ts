@@ -73,7 +73,7 @@ export function readCursorSessions(databasePath: string): RolloutLine[][] {
       }
     }
     if (tables.has("cursorDiskKV")) {
-      for (const row of db.prepare("SELECT key,value FROM cursorDiskKV WHERE key LIKE 'composerData:%'").all()) {
+      for (const row of db.prepare("SELECT key,value FROM cursorDiskKV WHERE key >= 'composerData:' AND key < 'composerData;'").all()) {
         data.set(text(row.key).slice("composerData:".length), json(row.value));
       }
     }

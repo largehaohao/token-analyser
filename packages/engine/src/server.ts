@@ -61,6 +61,8 @@ const HOST = "127.0.0.1";
 const DEFAULT_PORT = 7789;
 const HEARTBEAT_MS = 15_000;
 const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+/** Eight booleans; anything larger is not a toggle patch. */
+const MAX_TOGGLE_BYTES = 16 * 1024;
 const MAX_SSE_BUFFER_BYTES = 1024 * 1024;
 
 type SseEvent = "session_added" | "session_updated" | "session_error";
@@ -458,13 +460,13 @@ async function handleImport(
   }
 
   if (contentType.startsWith("multipart/form-data")) {
-    const boundaryMatch = contentType.match(/boundary=(.+)$/);
+    const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
     if (!boundaryMatch) {
       sendJson(res, 400, { error: "invalid_multipart" });
       return;
     }
 
-    const boundary = boundaryMatch[1]!;
+    const boundary = (boundaryMatch[1] ?? boundaryMatch[2])!;
     const raw = (await readBody(req, maxImportBytes)).toString("binary");
     const parts = raw.split(`--${boundary}`);
     let filename: string | undefined;
@@ -539,6 +541,12 @@ function serveStatic(
   }
 
   let filePath = resolved;
+  // A tab left open across an upgrade asks for a bundle that is gone. Serving
+  // the page in its place fails as a confusing MIME error; say it is missing.
+  if (/^assets[/\\]/.test(relative) && !existsSync(filePath)) {
+    sendJson(res, 404, { error: "not_found" });
+    return true;
+  }
   if (!existsSync(filePath) || statSync(filePath).isDirectory()) {
     filePath = path.join(staticDir, "index.html");
   }
@@ -550,12 +558,14 @@ function serveStatic(
 
   const ext = path.extname(filePath);
   const types: Record<string, string> = {
-    ".html": "text/html",
-    ".js": "application/javascript",
-    ".css": "text/css",
-    ".json": "application/json",
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
   };
 
   res.writeHead(200, {
@@ -1147,7 +1157,7 @@ export async function startServer(opts?: {
 
       let partial: Partial<Record<WasteToggleId, boolean>>;
       try {
-        const parsed: unknown = JSON.parse((await readBody(req)).toString("utf8"));
+        const parsed: unknown = JSON.parse((await readBody(req, MAX_TOGGLE_BYTES)).toString("utf8"));
         if (!isRecord(parsed)) throw new Error("toggle patch must be an object");
         for (const [key, value] of Object.entries(parsed)) {
           if (!WASTE_TOGGLE_IDS.has(key as WasteToggleId) || typeof value !== "boolean") {
@@ -1155,7 +1165,8 @@ export async function startServer(opts?: {
           }
         }
         partial = parsed as Partial<Record<WasteToggleId, boolean>>;
-      } catch {
+      } catch (err) {
+        if ((err as { status?: number }).status === 413) throw err;
         sendJson(res, 400, { error: "invalid_json" });
         return;
       }

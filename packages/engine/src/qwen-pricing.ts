@@ -169,7 +169,7 @@ function priceColumn(
   const index = headers.findIndex((header) =>
     header.replace(/\s+/g, "").startsWith(startsWith),
   );
-  if (index < 0) throw new Error(`qwen_pricing_${label}_missing`);
+  if (index < 0) throw new Error(`qwen_pricing_${label}`);
   return index;
 }
 
@@ -345,8 +345,14 @@ export async function updateQwenPricesFromOfficial(
   const models = { ...current.models };
   const qwenModels: Record<string, ApiQwenModelSpec> = {};
   const ignored = new Set(options?.ignoredModels ?? []);
+  let modelCount = 0;
   for (const [id, spec] of specs) {
-    if (ignored.has(id)) continue;
+    if (ignored.has(id)) {
+      // Not refreshed, but its spec and aliases must survive: they are the only
+      // record that lets a restored model be updated again.
+      qwenModels[id] = spec;
+      continue;
+    }
     const rate = officialRate(markdown, spec, hit);
     const entry: ApiModelPrice = {
       input: round(rate.input * usdPerCny, USD_PLACES),
@@ -363,6 +369,7 @@ export async function updateQwenPricesFromOfficial(
       tier: rate.tier || spec.tier,
       cny: { input: rate.input, cached: rate.cached, output: rate.output },
     };
+    modelCount += 1;
   }
 
   const asOf = localDate(options?.now ?? new Date());
@@ -387,7 +394,7 @@ export async function updateQwenPricesFromOfficial(
     throw new Error("api_prices_write_failed");
   }
 
-  return { asOf, modelCount: Object.keys(qwenModels).length, usdPerCny, previousContent };
+  return { asOf, modelCount, usdPerCny, previousContent };
 }
 
 /**

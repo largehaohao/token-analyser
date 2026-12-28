@@ -264,26 +264,9 @@ export function readOpenCodeSessions(databasePath: string): RolloutLine[][] {
       : [];
     const messagesBySession = groupBySession(messageRows);
     const legacyBySession = groupBySession(legacyMessageRows);
+    // Inline text/tokens do not prove tool or timing parts are absent, so any
+    // session with stored parts loads them; the rest have none to load.
     const needsParts = new Set<string>();
-    for (const row of rows) {
-      const id = text(row.id);
-      const messages = messagesBySession.get(id) ?? legacyBySession.get(id) ?? [];
-      let assistants = 0;
-      let complete = 0;
-      for (const message of messages) {
-        const data = parseJson(message.data);
-        const role = text(message.type) || text(data.role);
-        if (role !== "assistant") continue;
-        assistants += 1;
-        // New rows carry tokens and visible text on the message. Older rows
-        // often keep the body only in the part table.
-        if (data.tokens != null && (text(data.text) || visibleText(data.content))) complete += 1;
-      }
-      if (assistants === 0 || complete < assistants) needsParts.add(id);
-    }
-    // Inline text/tokens do not prove tool or timing parts are absent: a
-    // message can keep its body inline while its tools live in the part
-    // table. Any session with stored parts must load them.
     for (const table of ["session_part", "part"] as const) {
       if (!tables.has(table)) continue;
       for (const row of db.prepare(`SELECT DISTINCT session_id FROM ${table}`).all()) {

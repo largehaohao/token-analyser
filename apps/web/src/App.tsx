@@ -31,6 +31,7 @@ import {
   formatCostTokens,
   type CostUnit,
 } from "./format";
+import { isModalOpen } from "./modal";
 import { OverviewPage } from "./OverviewPage";
 import { HardwarePage, type HardwareTopMeta } from "./HardwarePage";
 import { RangeSwitcher } from "./RangeSwitcher";
@@ -309,9 +310,11 @@ function AppShell() {
 
   useEffect(() => {
     function restoreNavigation() {
+      // Read the entry now: the transition callback runs later, and a list that
+      // lands in between would first persist the view being left over it.
+      const next = readSessionNavigation();
       withViewTransition(() => {
         mobileContextTarget.current = false;
-        const next = readSessionNavigation();
         changeEnvironment(next.environment);
         rangeRef.current = next.range;
         sourceRef.current = next.source;
@@ -359,6 +362,8 @@ function AppShell() {
         (target instanceof HTMLElement && target.isContentEditable);
       if (inEditable) return;
       const noMod = !e.metaKey && !e.ctrlKey && !e.altKey;
+      const togglesShortcuts = e.key === "?" && shortcutsDialogRef.current?.open === true;
+      if (isModalOpen() && !togglesShortcuts) return;
       const isSlash = e.key === "/" && noMod;
       const isCmdK = e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey;
       if (isSlash || isCmdK) {
@@ -969,6 +974,8 @@ function AppShell() {
   }
 
   function handleDeleteSession(target: SessionListItem) {
+    lastDialogTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setPendingDeleteSession(target);
     requestAnimationFrame(() => {
       const dialog = deleteDialogRef.current;
@@ -1010,6 +1017,11 @@ function AppShell() {
       setDeletingSession(false);
     }
   }
+
+  const sourceById = useMemo(
+    () => new Map(sessions.map((item) => [item.id, item.source])),
+    [sessions],
+  );
 
   const overviewState = overviewDisplayState({
     requestedRange: `${environment}:${source}:${range}`,
@@ -1291,7 +1303,7 @@ function AppShell() {
             >
               <Icon name="sessions" />
               <span>会话明细</span>
-              <span className="nav-badge" aria-hidden="true">{sessions.length}</span>
+              {sessionsLoaded && <span className="nav-badge" aria-hidden="true">{sessions.length}</span>}
             </a>
             <a
               href="#overview"
@@ -1425,12 +1437,12 @@ function AppShell() {
                 )}
                 {view === "hardware" && hardwareTab === "temps" && (
                   <span className="page-meta-text">
-                    · {hardwareTopMeta.devicePill ?? "2 × GPU + CPU"}
+                    · {hardwareTopMeta.devicePill ?? "GPU + CPU"}
                   </span>
                 )}
-                {view === "hardware" && hardwareTab === "power" && (
-                  <span className="page-meta-text mono">
-                    · {hardwareTopMeta.windowPill ?? "近 24 小时"}
+                {view === "hardware" && hardwareTab === "power" && hardwareTopMeta.windowPill && (
+                  <span className="page-meta-text page-meta-window mono">
+                    · {hardwareTopMeta.windowPill}
                   </span>
                 )}
               </div>
@@ -1497,11 +1509,16 @@ function AppShell() {
                 ) : (
                   <div className="od-cluster topbar-actions-group" style={{ "--od-gap": "12px" } as React.CSSProperties}>
                     <div className="hardware-live-pill" role="status">
-                      <span className="status-dot" aria-hidden="true" />
+                      <span
+                        className={`status-dot${
+                          hardwareTopMeta.status === "ok" ? "" : hardwareTopMeta.status === "error" ? " is-err" : " is-idle"
+                        }`}
+                        aria-hidden="true"
+                      />
                       <span>
                         {hardwareTab === "temps"
-                          ? (hardwareTopMeta.statusText ?? "实时采样 · 2s 轮询")
-                          : (hardwareTopMeta.statusText ?? "Prometheus 已接入 · 电费不计入 Token 成本")}
+                          ? (hardwareTopMeta.statusText ?? "正在连接温度采集源")
+                          : (hardwareTopMeta.statusText ?? "正在连接功率采集源")}
                       </span>
                     </div>
                     <nav
@@ -1705,7 +1722,7 @@ function AppShell() {
                     <OverviewRail
                       topSessions={overview.topSessions?.[unit] ?? []}
                       rangeLabel={rangeLabel}
-                      sourceById={new Map(sessions.map((item) => [item.id, item.source]))}
+                      sourceById={sourceById}
                       onSelectSession={handleSelectSession}
                       onOpenSessions={openSessions}
                     />
@@ -2033,8 +2050,16 @@ function AppShell() {
           ref={deleteDialogRef}
           className="od-dialog"
           aria-labelledby="delete-dialog-title"
-          onCancel={() => {
-            if (!deletingSession) setPendingDeleteSession(null);
+          onCancel={(event) => {
+            // The request cannot be recalled; keep its progress on screen.
+            if (deletingSession) event.preventDefault();
+          }}
+          onClose={() => {
+            setPendingDeleteSession(null);
+            const trigger = lastDialogTriggerRef.current;
+            // The card is gone once its session was removed.
+            if (trigger?.isConnected) trigger.focus();
+            else contentRef.current?.focus({ preventScroll: true });
           }}
           onClick={(event) => {
             if (event.target === event.currentTarget && !deletingSession) {
@@ -2065,7 +2090,7 @@ function AppShell() {
               确定移除会话「<strong>{pendingDeleteSession?.nickname ?? pendingDeleteSession?.id}</strong>」吗？
             </p>
             <p style={{ margin: 0, color: "var(--text-muted)" }}>
-              操作后将从当前会话列表中移除该记录。
+              仅从本工具的列表和统计中移除，不会删除 Agent 的原始日志。若包含子会话，子会话会保留并单独列出。
             </p>
           </div>
           <div className="dialog-foot">

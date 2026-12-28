@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { PerformanceSummary, SessionSource, TaskTiming, Turn } from "./api";
 import { formatPerformanceDuration, formatPerformanceNumber } from "./format";
 import { performanceCopy } from "./performance-copy";
@@ -149,7 +150,9 @@ export function resolvePerformance(
   };
 }
 
-export function PerformanceMetrics({
+export const PerformanceMetrics = memo(PerformanceMetricsView);
+
+function PerformanceMetricsView({
   performance,
   turns,
   tasks,

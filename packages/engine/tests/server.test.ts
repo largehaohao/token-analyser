@@ -900,4 +900,47 @@ describe("startServer", () => {
       await server.close();
     }
   });
+
+  it("reports a missing bundle as 404 and serves the page for other paths", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "server-static-"));
+    process.env.TOKEN_ANALYSER_HOME = dir;
+    homes.push(dir);
+    const staticDir = path.join(dir, "dist");
+    mkdirSync(path.join(staticDir, "assets"), { recursive: true });
+    writeFileSync(path.join(staticDir, "index.html"), "<!doctype html>");
+    writeFileSync(path.join(staticDir, "assets", "index-abcdefgh.js"), "1");
+    const server = await startServer({
+      port: 0, staticDir, store: new SessionStore({ cacheDir: path.join(dir, "cache") }),
+    });
+    try {
+      const bundle = await fetch(`${server.url}/assets/index-abcdefgh.js`);
+      expect(bundle.status).toBe(200);
+      expect(bundle.headers.get("content-type")).toContain("text/javascript");
+      expect((await fetch(`${server.url}/assets/index-gone0000.js`)).status).toBe(404);
+      const page = await fetch(`${server.url}/anything`);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("rejects an oversized toggle patch with 413", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "server-toggle-size-"));
+    process.env.TOKEN_ANALYSER_HOME = dir;
+    homes.push(dir);
+    const store = new SessionStore({ cacheDir: path.join(dir, "cache") });
+    seedStore(store, dir);
+    const server = await startServer({ port: 0, store });
+    try {
+      const response = await fetch(`${server.url}/sessions/s1/waste-toggles`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pad: "x".repeat(20_000) }),
+      });
+      expect(response.status).toBe(413);
+    } finally {
+      await server.close();
+    }
+  });
 });

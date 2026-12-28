@@ -688,6 +688,8 @@ body {
 
 .page-title {
   margin: 0;
+  flex: none;
+  white-space: nowrap;
   font-family: var(--display);
   font-size: 17px;
   font-weight: 700;
@@ -1691,6 +1693,7 @@ button.topbar-cta-btn,
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 16px;
 }
 
@@ -1751,7 +1754,7 @@ button.topbar-cta-btn,
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  height: 22px;
+  height: 24px;
   padding: 0 8px;
   border-radius: 6px;
   border: 0;
@@ -3282,8 +3285,13 @@ button.topbar-cta-btn,
   padding: 0 9px;
 }
 
+.overview .composition-panel {
+  grid-template-rows: auto 1fr;
+}
+
 .overview .donut-wrap {
   display: flex;
+  align-self: center;
   align-items: center;
   gap: 24px;
   flex-wrap: wrap;
@@ -3437,11 +3445,6 @@ button.topbar-cta-btn,
   gap: 1px;
 }
 
-:is(.overview, .session-perf-panel) .hist.very-dense .hist-tick:not(:nth-child(7n+1)):not(:last-child) {
-  opacity: 0;
-  pointer-events: none;
-}
-
 .hist-card.is-ttft .hb-bar > i {
   background: var(--accent-secondary-border);
   border-radius: 4px 4px 0 0;
@@ -3553,15 +3556,16 @@ button.topbar-cta-btn,
 }
 
 .overview .rank-row .inspect {
+  min-height: 24px;
   font-size: 11px;
   font-weight: 500;
   color: var(--accent-primary-ink);
 }
 
-/* Overview 3-column Detail Accordions */
+/* Overview detail accordions: two or three, depending on recorded rate limits */
 .overview .detail-stack {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 12px;
   margin-top: 0;
 }
@@ -4735,7 +4739,7 @@ button.topbar-cta-btn,
 }
 
 .power-device-dot.is-machine {
-  background: var(--accent-primary);
+  background: var(--text-primary);
 }
 
 .power-device-dot.is-other {
@@ -5129,6 +5133,10 @@ button.topbar-cta-btn,
   .page-title {
     font-size: 15px;
   }
+  /* The page states the window next to its figures; half of it here says less. */
+  .page-meta-window {
+    display: none;
+  }
   .page-meta-pill {
     display: none;
   }
@@ -5264,6 +5272,11 @@ button.topbar-cta-btn,
   }
   .perf-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* The ranges wrap here; a one-row height would drop them onto the chart. */
+  .temps-period .segmented-control,
+  .power-trend-ranges.segmented-control {
+    height: auto;
   }
   .topbar .segmented-control button,
   .topbar .segmented-control a,
@@ -5545,6 +5558,9 @@ body {
 }
 
 .page-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -6309,7 +6325,7 @@ button.rail-rank:hover {
 }
 
 .session-sort-group button {
-  height: 20px;
+  height: 24px;
   padding: 0 6px;
   border: 0;
   border-radius: 4px;
@@ -6400,6 +6416,8 @@ button.rail-rank:hover {
   align-items: center;
   gap: 2px;
   width: 100%;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -6438,14 +6456,37 @@ button.rail-rank:hover {
   white-space: nowrap;
 }
 
+/* The prompt takes whatever the figures leave, and gives way before they do. */
 .session-view .turn-table .prompt-col {
-  max-width: 280px;
-  min-width: 160px;
+  width: 100%;
+  max-width: 0;
+}
+
+.session-view .turn-table .col-prompt {
+  min-width: 120px;
 }
 
 .session-view .turn-table .tools-col {
   max-width: 160px;
   min-width: 80px;
+}
+
+/* Laptop widths: give the prompt up first so the cost column stays in view. */
+@media (max-width: 1560px) {
+  .session-view .turn-table th,
+  .session-view .turn-table td {
+    padding-inline: 5px;
+  }
+  .session-view .turn-table .col-prompt {
+    min-width: 96px;
+  }
+  .session-view .turn-table .tools-col {
+    max-width: 72px;
+    min-width: 0;
+  }
+  .session-view .turn-mix {
+    width: 52px;
+  }
 }
 
 .session-view .turn-table td.turn-cost {
@@ -7301,6 +7342,7 @@ button.toast:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 24px;
   padding: 2px 4px;
   margin: -2px -4px;
   border: 0;
@@ -7432,3 +7474,40 @@ button.toast:hover {
 }
 
 
+
+/* The last label is wider than its column; grow it inwards, not out of the card. */
+:is(.overview, .session-perf-panel) .hist.very-dense .hist-tick:last-child {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.turn-detail-perf {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+/* The expanded turn reads at the width of the frame, not of the wide table:
+   figures and prompts stay put while the columns scroll underneath. */
+.session-view .turn-table-scroll {
+  container-type: inline-size;
+}
+
+.turn-detail .turn-detail-inner {
+  position: sticky;
+  left: 5px;
+  box-sizing: border-box;
+  width: calc(100cqi - 10px);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.turn-detail-inner .turn-evidence-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.temps-sensor-range > span.is-missing:last-child {
+  color: inherit;
+  font-weight: inherit;
+}

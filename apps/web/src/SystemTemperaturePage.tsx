@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  memo,
 } from "react";
 import { downloadCsv } from "./csv";
 import {
@@ -212,7 +213,8 @@ function tightestMargin(sample: TempSampleDto | null): Tightest | null {
   return best;
 }
 
-function guardMessage(tone: string, sample: TempSampleDto | null): string {
+function guardMessage(tone: string, sample: TempSampleDto | null, offline: boolean): string {
+  if (!sample && offline) return "尚未取得任何采样。下方只列出停机线，不显示温度数字。";
   if (!sample || tone === "idle")
     return "正在确认采集。停机线如下，返回前不显示温度数字。";
   if (tone === "stale") return "上次采样已保留，温度数字可能已经过期。";
@@ -293,7 +295,7 @@ export function SystemTemperaturePage({
 }: {
   now: number;
   refreshKey?: number;
-  onTopMeta?: (meta: { devicePill?: string; windowPill?: string; hostPill?: string; statusText?: string }) => void;
+  onTopMeta?: (meta: { devicePill?: string; windowPill?: string; hostPill?: string; statusText?: string; status?: "ok" | "idle" | "error" }) => void;
 }) {
   const [samples, setSamples] = useState<TempSampleDto[]>([]);
   const [latest, setLatest] = useState<TempSampleDto | null>(null);
@@ -517,18 +519,21 @@ export function SystemTemperaturePage({
 
   const gpuCount = latest ? latest.gpus.length : null;
   const devicePillText =
-    gpuCount == null ? "2 × GPU + CPU" : gpuCount === 0 ? "仅 CPU" : `${gpuCount} × GPU + CPU`;
+    gpuCount == null ? "GPU + CPU" : gpuCount === 0 ? "仅 CPU" : `${gpuCount} × GPU + CPU`;
   const statusPillText = `${live ? "实时采样" : retained ? "已过期" : offline ? "未连接" : "读取中"} · ${
     latest ? formatClock(latest.timestamp) : "尚未采样"
   } · ${ageSec != null ? `${ageSec} 秒前` : "每 2 秒刷新"}`;
+
+  const pillStatus = live ? "ok" : offline ? "error" : "idle";
 
   useEffect(() => {
     onTopMeta?.({
       devicePill: devicePillText,
       hostPill: hostLabel,
       statusText: statusPillText,
+      status: pillStatus,
     });
-  }, [onTopMeta, devicePillText, hostLabel, statusPillText]);
+  }, [onTopMeta, devicePillText, hostLabel, statusPillText, pillStatus]);
 
   return (
     <main
@@ -575,7 +580,8 @@ export function SystemTemperaturePage({
               name={
                 guardTone === "over" ||
                 guardTone === "warm" ||
-                guardTone === "stale"
+                guardTone === "stale" ||
+                offline
                   ? "warning"
                   : "check"
               }
@@ -583,7 +589,7 @@ export function SystemTemperaturePage({
           </span>
           <div className="temps-guard-text">
             <p className="temps-guard-copy">
-              {guardMessage(guardTone, latest)}
+              {guardMessage(guardTone, latest, offline)}
             </p>
             {latest && latest.gpus.length > 0 && (
               <p className="temps-guard-limits">
@@ -721,7 +727,9 @@ export function SystemTemperaturePage({
   );
 }
 
-function GpuCard({
+const GpuCard = memo(GpuCardView);
+
+function GpuCardView({
   id,
   gpu,
   stale,
@@ -807,7 +815,9 @@ function GpuCard({
               </div>
               <span className="temps-sensor-range">
                 <span>停机线 {limit}°C</span>
-                <span>余量 {marginLabel(value, limit)}</span>
+                <span className={value == null ? "is-missing" : undefined}>
+                  余量 {marginLabel(value, limit)}
+                </span>
               </span>
             </div>
           );
@@ -868,7 +878,9 @@ function GpuCard({
   );
 }
 
-function CpuCard({
+const CpuCard = memo(CpuCardView);
+
+function CpuCardView({
   cpu,
   live,
   stale,
@@ -955,7 +967,9 @@ function CpuCard({
   );
 }
 
-function TempChart({
+const TempChart = memo(TempChartView);
+
+function TempChartView({
   title,
   series,
   startSec,

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { copyText } from "./clipboard";
 import type { Cost, Overview, OverviewRateLimits } from "./api";
 import { SLICE_META, type SliceKey } from "./buckets";
 import { downloadCsv } from "./csv";
@@ -528,13 +529,13 @@ export function ModelPanel({
                         className={`price-sheet-model-btn mono${copiedModel === entry.model ? " is-copied" : ""}`}
                         title={copiedModel === entry.model ? "已复制模型名" : `点击复制 ${entry.model}`}
                         onClick={() => {
-                          if (navigator.clipboard?.writeText) {
-                            void navigator.clipboard.writeText(entry.model).catch(() => {});
-                          }
-                          setCopiedModel(entry.model);
-                          window.setTimeout(() => {
-                            setCopiedModel((current) => (current === entry.model ? null : current));
-                          }, 1400);
+                          void copyText(entry.model).then((copied) => {
+                            if (!copied) return;
+                            setCopiedModel(entry.model);
+                            window.setTimeout(() => {
+                              setCopiedModel((current) => (current === entry.model ? null : current));
+                            }, 1400);
+                          });
                         }}
                       >
                         <span>{entry.model}</span>

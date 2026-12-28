@@ -238,7 +238,7 @@ export function HardwarePowerPage({
   now: number;
   refreshKey?: number;
   adapter?: PowerDataAdapter;
-  onTopMeta?: (meta: { devicePill?: string; windowPill?: string; hostPill?: string; statusText?: string }) => void;
+  onTopMeta?: (meta: { devicePill?: string; windowPill?: string; hostPill?: string; statusText?: string; status?: "ok" | "idle" | "error" }) => void;
 }) {
   const [mode, setMode] = useState<RangeMode>(readPowerRangePref);
   const [startDraft, setStartDraft] = useState("");
@@ -265,14 +265,18 @@ export function HardwarePowerPage({
 
   const price = parsePrice(priceRaw);
 
-  const activeWindow: PowerWindow = useMemo(
+  const rangeKey =
+    mode.kind === "quick"
+      ? mode.id
+      : `${mode.window.startMs}:${mode.window.endMs}`;
+  const requestedWindow: PowerWindow = useMemo(
     () =>
       mode.kind === "quick"
         ? resolveQuickWindow(mode.id, now)
         : mode.window,
     [mode, now],
   );
-  const spanMs = activeWindow.endMs - activeWindow.startMs;
+  const spanMs = requestedWindow.endMs - requestedWindow.startMs;
   const stepMs = sampleStepMs(spanMs);
   const bucketMs = chartBucketMs(spanMs, stepMs);
 
@@ -288,32 +292,39 @@ export function HardwarePowerPage({
   }, []);
 
   // 后端 /power → Prometheus 实时采集。演示序列只在运行时 powerPreview 打开时使用。
-  const [feed, setFeed] = useState<{
+  type PowerFeedState = {
     loading: boolean;
     connected: boolean;
     url: string | null;
     samples: PowerSample[] | null;
     error: string | null;
-  }>({ loading: true, connected: false, url: null, samples: null, error: null });
+    /** The range these samples answer, and the exact window they cover. */
+    rangeKey: string | null;
+    window: PowerWindow | null;
+  };
+  const [loadedFeed, setFeed] = useState<PowerFeedState>({
+    loading: true, connected: false, url: null, samples: null, error: null, rangeKey: null, window: null,
+  });
+  // 范围一切换就丢掉上一窗的 samples/connected，避免图表、积分和
+  // “已接入”横幅在新范围标签下继续展示旧窗数据。同一范围的定时刷新
+  // 则保留旧采样（连同它自己的时间窗）直到新结果返回，页面不闪空。
+  const feed = useMemo<PowerFeedState>(
+    () => loadedFeed.rangeKey === rangeKey
+      ? loadedFeed
+      : { ...loadedFeed, loading: true, connected: false, samples: null, error: null, window: null },
+    [loadedFeed, rangeKey],
+  );
+  const activeWindow = feed.connected && feed.window ? feed.window : requestedWindow;
   const feedRequest = useRef(0);
   const lastRangeRefresh = useRef(refreshKey);
   useEffect(() => {
     const requestId = ++feedRequest.current;
     const refresh = lastRangeRefresh.current !== refreshKey;
     lastRangeRefresh.current = refreshKey;
-    // 范围一切换就丢掉上一窗的 samples/connected，避免图表、积分和
-    // “已接入”横幅在新范围标签下继续展示旧窗数据。
-    setFeed((current) => ({
-      loading: true,
-      connected: false,
-      url: current.url,
-      samples: null,
-      error: null,
-    }));
     // 范围切换/卸载时主动取消在途请求（开发模式 StrictMode 下首轮请求
     // 会被立即取消，不能把它当“采集失败”，否则页面会闪回演示态）。
     const controller = new AbortController();
-    getPowerFeed(activeWindow.startMs, activeWindow.endMs, stepMs, controller.signal, refresh)
+    getPowerFeed(requestedWindow.startMs, requestedWindow.endMs, stepMs, controller.signal, refresh)
       .then((result) => {
         if (requestId !== feedRequest.current) return;
         setFeed({
@@ -322,6 +333,8 @@ export function HardwarePowerPage({
           url: result.url ?? null,
           samples: result.samples,
           error: result.connected ? null : (result.error ?? null),
+          rangeKey,
+          window: requestedWindow,
         });
       })
       .catch((err: unknown) => {
@@ -337,12 +350,14 @@ export function HardwarePowerPage({
           url: null,
           samples: null,
           error: err instanceof Error ? err.message : String(err),
+          rangeKey,
+          window: null,
         });
       });
     return () => {
       controller.abort();
     };
-  }, [activeWindow.startMs, activeWindow.endMs, stepMs, refreshKey]);
+  }, [requestedWindow, rangeKey, stepMs, refreshKey]);
 
   // 瞬时功率单独拉一段以 now 为终点的短窗，与所选统计范围解耦。
   const [instantSample, setInstantSample] = useState<PowerSample | null>(null);
@@ -510,10 +525,6 @@ export function HardwarePowerPage({
     ? Math.max(containerWidth, minPlotWidth)
     : Math.max(680, PLOT_LEFT + n * COL_W);
   const colWidth = (chartWidth - PLOT_LEFT - 8) / Math.max(1, n);
-  const rangeKey =
-    mode.kind === "quick"
-      ? mode.id
-      : `${mode.window.startMs}:${mode.window.endMs}`;
   // 宽曲线默认停在最新一端；只在切换窗口或列数变化时复位，避免 now 刷新抢走横向浏览。
   useLayoutEffect(() => {
     const el = chartScrollRef.current;
@@ -599,10 +610,13 @@ export function HardwarePowerPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buckets, yMax, chartWidth]);
 
-  const tickEvery = Math.max(1, Math.ceil((n - 1) / 5) || 1);
+  // 曲线可横向滚动：按绘图宽度布标签，保证任意一屏里都能读到两个以上的时刻；
+  // 末端标签固定保留，离它太近的前一个让位。
+  const tickEvery = Math.max(1, Math.ceil((n - 1) / Math.max(2, Math.floor(chartWidth / 170))) || 1);
   const visibleTicks = buckets
     .map((b, i) => ({ b, i }))
-    .filter(({ i }) => i % tickEvery === 0 || i === n - 1);
+    .filter(({ i }) => i === n - 1 || (i % tickEvery === 0 && (n - 1 - i) * colWidth >= 130));
+  const chartScrolls = containerWidth > 0 && chartWidth > containerWidth + 1;
   const srStride = Math.max(1, Math.ceil(n / 120));
   const srRows = buckets
     .filter((_, i) => i % srStride === 0)
@@ -658,9 +672,11 @@ export function HardwarePowerPage({
     }
   }, [feed.url]);
   const windowLabelText = formatWindowRange(activeWindow);
+  const connecting = feed.loading && !feed.samples && !feed.error;
+  const topStatus = live ? "ok" : connecting || usingDemo ? "idle" : "error";
   const topStatusText = live
     ? "Prometheus 已接入 · 电费不计入 Token 成本"
-    : feed.loading && !feed.samples && !feed.error
+    : connecting
       ? "正在连接功率采集源"
       : usingDemo
         ? "演示数据 · 电费不计入 Token 成本"
@@ -671,12 +687,13 @@ export function HardwarePowerPage({
       windowPill: windowLabelText,
       hostPill: hostLabel,
       statusText: topStatusText,
+      status: topStatus,
     });
-  }, [onTopMeta, windowLabelText, hostLabel, topStatusText]);
+  }, [onTopMeta, windowLabelText, hostLabel, topStatusText, topStatus]);
 
   return (
     <main className="overview power-page" data-testid="power-page">
-      {live ? null : feed.loading && !feed.samples && !feed.error ? (
+      {live ? null : connecting ? (
         <Notice tone="info">正在连接功率采集源…</Notice>
       ) : usingDemo ? (
         <Notice tone="warning">
@@ -885,6 +902,7 @@ export function HardwarePowerPage({
             </div>
             <p className="cs-card-subtitle">
               {formatWindowRange(activeWindow)} · {rangeSub}
+              {chartScrolls && " · 可横向滚动查看更早时段"}
             </p>
           </div>
           <SegmentedControl

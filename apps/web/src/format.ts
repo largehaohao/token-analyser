@@ -213,9 +213,12 @@ export function cacheHitRatio(cost: Cost): number | null {
 }
 
 export function formatCompactTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  // Thresholds sit where the rounded text would read 1000.0 of the lower unit.
+  if (n >= 999_950_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
+  if (n >= 999_950) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString("en-US");
+  // Averages divide: a fraction of a token is noise, not precision.
+  return Math.round(n).toLocaleString("en-US");
 }
 
 export function formatExactTokens(n: number): string {

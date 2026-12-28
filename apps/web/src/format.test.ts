@@ -5,6 +5,7 @@ import {
   activityTimestamp,
   cacheHitRatio,
   disclaimer,
+  formatCompactTokens,
   formatCost,
   formatCostTitle,
   formatPerformanceDuration,
@@ -229,5 +230,19 @@ describe("activityTimestamp", () => {
         lastEventAt: "2026-08-28T11:00:00.000Z",
       }),
     ).toBe("2026-08-28T11:00:00.000Z");
+  });
+});
+
+describe("formatCompactTokens", () => {
+  it("moves to the next unit before rounding would print 1000.0", () => {
+    expect(formatCompactTokens(999)).toBe("999");
+    expect(formatCompactTokens(999_949)).toBe("999.9K");
+    expect(formatCompactTokens(999_950)).toBe("1.0M");
+    expect(formatCompactTokens(999_950_000)).toBe("1.0B");
+    expect(formatCompactTokens(1_234_600_000)).toBe("1.2B");
+  });
+
+  it("prints whole tokens for averages", () => {
+    expect(formatCompactTokens(146.129)).toBe("146");
   });
 });

@@ -1,5 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 
+/** The row's own button; its ⋯ menu button carries the session name too. */
+function sessionRow(page: Page, name: string | RegExp) {
+  return page.locator(".session-main").filter({ hasText: name });
+}
+
 async function openSessionDetail(page: Page) {
   await page.getByRole("link", { name: "会话明细" }).click();
   const mobile = (page.viewportSize()?.width ?? 1280) <= 1023;
@@ -94,7 +99,7 @@ test("tree percents sum to ~100 and waste moves when poll is unchecked", async (
   await expect(
     page.getByText("wait-poll").or(page.getByText("/repo")).first(),
   ).toBeVisible({ timeout: 10_000 });
-  await page.getByRole("button", { name: /s-poll/ }).click();
+  await sessionRow(page, /s-poll/).click();
   await expect(page.locator(".session-view .disclaimer")).toHaveCount(0);
   await page.getByRole("tab", { name: "成本树" }).click();
   const percents = page.locator("[data-percent]");
@@ -140,7 +145,8 @@ test("shows mix bars for headline, tree, sessions, and turns", async ({
     timeout: 10_000,
   });
   await expect(page.locator(".session-view .disclaimer")).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "性能" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /轮次详情/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "性能" }).click();
   await expect(page.locator(".session-perf-panel .hist-card.is-ttft")).toBeVisible();
   await expect(page.locator(".session-perf-panel .hist-card.is-speed")).toBeVisible();
   await expect(page.getByTestId("headline-mix")).toBeVisible();
@@ -151,7 +157,7 @@ test("shows mix bars for headline, tree, sessions, and turns", async ({
   await page.locator(".tree-row").first().click();
   await page.getByRole("tab", { name: /轮次详情/ }).click();
   await expect(page.locator(".turn-mix").first()).toBeVisible();
-  await expect(page.locator(".turn-table th")).toHaveCount(10);
+  await expect(page.locator(".turn-table th")).toHaveCount(11);
   await expect(page.getByRole("columnheader", { name: "TTFT (s)" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "tok/s", exact: true })).toBeVisible();
   const turnRow = page.locator(".turn-table tbody tr").first();
@@ -162,13 +168,8 @@ test("shows mix bars for headline, tree, sessions, and turns", async ({
   await turnRow.getByRole("button").press("Enter");
   const breakdown = page.getByLabel("Token 与费用明细");
   await expect(breakdown).toBeVisible();
-  await expect(
-    breakdown
-      .locator("div")
-      .filter({ has: page.getByText("总 Token", { exact: true }) })
-      .locator("dd"),
-  ).toHaveText(exactTotal!);
-  await expect(page.getByRole("heading", { name: "提示" })).toBeVisible();
+  await expect(breakdown.locator("span").filter({ hasText: "总量" }).locator("b")).toHaveText(exactTotal!);
+  await expect(page.getByRole("tabpanel", { name: "Prompt" })).toContainText("用户提示");
   await page.getByRole("button", { name: "Credits", exact: true }).click();
   await expect(page.getByRole("columnheader", { name: "credits", exact: true })).toHaveCount(0);
   await expect(breakdown).toBeVisible();
@@ -229,7 +230,7 @@ test("renders rate limit gauges instead of raw JSON", async ({ page }) => {
   }
   await page.goto("/");
   await openSessionDetail(page);
-  await page.getByRole("button", { name: new RegExp(targetId!) }).click();
+  await sessionRow(page, new RegExp(targetId!)).click();
   await expect(page.locator(".session-view")).toBeVisible();
   await page.locator("summary").filter({ hasText: "上下文与会话信息" }).click();
   await expect(
@@ -282,7 +283,7 @@ test("ignores a stale session response after selection changes", async ({
   await page.goto("/");
   await openSessionDetail(page);
   await firstRequest;
-  await page.getByRole("button", { name: /s-reread-same/ }).click();
+  await sessionRow(page, /s-reread-same/).click();
   const total = page
     .locator(".headline-row")
     .first()
@@ -325,7 +326,7 @@ test("starts a fresh session request after leaving and re-entering details", asy
 
   await page.goto("/");
   await openSessionDetail(page);
-  await page.getByRole("button", { name: /s-poll/ }).click();
+  await sessionRow(page, /s-poll/).click();
   await firstRequest;
 
   await page.getByRole("link", { name: "成本总览" }).click();
@@ -344,7 +345,7 @@ test("keeps the current session detail when a refresh fails temporarily", async 
   let failedRefresh = false;
   await page.goto("/");
   await openSessionDetail(page);
-  await page.getByRole("button", { name: /s-poll/ }).click();
+  await sessionRow(page, /s-poll/).click();
   await expect(page.locator(".session-reference")).toContainText("s-poll", {
     timeout: 10_000,
   });
@@ -388,7 +389,7 @@ test("restores the session detail after a document reload", async ({
 }) => {
   await page.goto("/");
   await openSessionDetail(page);
-  await page.getByRole("button", { name: /s-poll/ }).click();
+  await sessionRow(page, /s-poll/).click();
   await expect(page.locator(".session-reference")).toContainText("s-poll", {
     timeout: 10_000,
   });
@@ -472,8 +473,10 @@ test("modern data surfaces render a donut, heat calendar, trend overlay and rank
   await expect(page.getByTestId("overview-page")).toBeVisible();
   await expect(page.getByTestId("ledger-hero")).toBeVisible();
   await expect(page.locator(".donut-seg")).toHaveCount(3);
+  await page.getByRole("button", { name: "日历", exact: true }).click();
   await expect(page.locator(".heat-cell[data-date]")).toHaveCount(3);
-  await expect(page.locator(".trend-modes button")).toHaveCount(3);
+  await page.getByRole("button", { name: "柱状图", exact: true }).click();
+  await expect(page.getByRole("group", { name: "趋势叠加方式" }).getByRole("button")).toHaveCount(3);
   await expect(page.locator(".trend-overlay")).toHaveCount(0);
   await page.getByRole("button", { name: "累计", exact: true }).click();
   await expect(page.locator(".trend-overlay")).toBeVisible();
@@ -583,11 +586,11 @@ test("session list pages instead of rendering thousands of rows", async ({
 
   await page.goto("/");
   await openSessionDetail(page);
-  await expect(page.locator(".session-list li")).toHaveCount(100, {
+  await expect(page.locator(".session-list li:has(.session-main)")).toHaveCount(100, {
     timeout: 10_000,
   });
   await page.getByTestId("session-load-more").click();
-  await expect(page.locator(".session-list li")).toHaveCount(200);
+  await expect(page.locator(".session-list li:has(.session-main)")).toHaveCount(200);
   await page
     .locator(".session-id")
     .filter({ hasText: /^bulk-150$/ })
@@ -601,7 +604,7 @@ test("session list pages instead of rendering thousands of rows", async ({
   await expect(
     page.locator(".session-list li.selected .session-id"),
   ).toHaveText("bulk-150");
-  await expect(page.locator(".session-list li")).toHaveCount(200);
+  await expect(page.locator(".session-list li:has(.session-main)")).toHaveCount(200);
 });
 
 test("suggestion copy is Chinese and clicking it selects a tree node", async ({
@@ -612,7 +615,7 @@ test("suggestion copy is Chinese and clicking it selects a tree node", async ({
     timeout: 10_000,
   });
   await openSessionDetail(page);
-  await page.getByRole("button", { name: /s-reread-same/ }).click();
+  await sessionRow(page, /s-reread-same/).click();
   await expect(page.locator(".session-view .disclaimer")).toHaveCount(0);
   await page
     .locator("summary")

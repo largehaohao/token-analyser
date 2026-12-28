@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { copyText } from "./clipboard";
+import { isModalOpen } from "./modal";
 import { getPriceSheet, ignorePriceModel, restorePriceModel, type PriceSheet as PriceSheetData } from "./api";
 import { downloadCsv } from "./csv";
 import { Button, Icon } from "./ui";
@@ -97,7 +99,7 @@ export function PriceSheet({
   useEffect(() => {
     if (!open || !onClose) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || isModalOpen()) return;
       if (query) {
         setQuery("");
         return;
@@ -142,7 +144,7 @@ export function PriceSheet({
         />
         <p className="price-sheet-count">
           {state === "ready"
-            ? `${rowCount} 个模型 · 每百万 token (USD)`
+            ? `${rowCount} 个模型 · 按每百万 token 计价`
             : "正在读取本地价格表"}
         </p>
         <div className="price-sheet-actions">
@@ -249,13 +251,13 @@ export function PriceSheet({
                         className={`price-sheet-model-btn mono${copiedModel === row.id ? " is-copied" : ""}`}
                         title={copiedModel === row.id ? "已复制模型名" : `点击复制 ${row.id}`}
                         onClick={() => {
-                          if (navigator.clipboard?.writeText) {
-                            void navigator.clipboard.writeText(row.id).catch(() => {});
-                          }
-                          setCopiedModel(row.id);
-                          window.setTimeout(() => {
-                            setCopiedModel((current) => (current === row.id ? null : current));
-                          }, 1400);
+                          void copyText(row.id).then((copied) => {
+                            if (!copied) return;
+                            setCopiedModel(row.id);
+                            window.setTimeout(() => {
+                              setCopiedModel((current) => (current === row.id ? null : current));
+                            }, 1400);
+                          });
                         }}
                       >
                         <span>{row.id}</span>
