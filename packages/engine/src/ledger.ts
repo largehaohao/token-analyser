@@ -241,7 +241,12 @@ function extractTurnContext(
   };
 }
 
-function extractUsage(value: unknown): TokenUsage | null {
+type MeasuredUsage = {
+  usage: TokenUsage;
+  reasoningRecorded: boolean;
+};
+
+function extractUsage(value: unknown): MeasuredUsage | null {
   const record = asRecord(value);
   if (!record) return null;
   for (const key of [
@@ -262,10 +267,12 @@ function extractUsage(value: unknown): TokenUsage | null {
     reasoning_output_tokens: Number(record.reasoning_output_tokens ?? 0),
     total_tokens: Number(record.total_tokens ?? 0),
   };
+  const reasoningRecorded = typeof record.reasoning_output_tokens === "number" &&
+    Number.isFinite(record.reasoning_output_tokens) && record.reasoning_output_tokens >= 0;
   return Object.values(usage).every(
     (item) => Number.isFinite(item) && item >= 0,
   ) && usage.cached_input_tokens <= usage.input_tokens
-    ? usage
+    ? { usage, reasoningRecorded }
     : null;
 }
 
@@ -510,9 +517,9 @@ export class LedgerBuilder {
         this.armed
       ) {
         const info = asRecord(payload.info);
-        const lastUsage = extractUsage(info?.last_token_usage);
-        const totalUsage = extractUsage(info?.total_token_usage);
-        if (!lastUsage || !totalUsage) {
+        const lastMeasurement = extractUsage(info?.last_token_usage);
+        const totalMeasurement = extractUsage(info?.total_token_usage);
+        if (!lastMeasurement || !totalMeasurement) {
           if (
             info &&
             (info.last_token_usage !== undefined ||
@@ -522,6 +529,8 @@ export class LedgerBuilder {
           }
           continue;
         }
+        const lastUsage = lastMeasurement.usage;
+        const totalUsage = totalMeasurement.usage;
 
         if (
           this.prevLastUsage &&
@@ -564,6 +573,7 @@ export class LedgerBuilder {
           tools: this.window.tools,
           usage: lastUsage,
           usageRecorded: true,
+          reasoning_recorded: lastMeasurement.reasoningRecorded,
           requestPerformance: requestPerformance(lastUsage.output_tokens, payload, info?.last_token_usage),
           cost: api?.pricing ? api.cost : cardCost,
           bucket: "other",

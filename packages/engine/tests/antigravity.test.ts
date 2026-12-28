@@ -42,7 +42,7 @@ const transcript = [
   },
   { step_index: 5, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-19T08:55:02Z", content: "No usage on this one." },
   { step_index: 6, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-11-19T12:00:00Z", content: "<USER_REQUEST>\nLater\n</USER_REQUEST>" },
-  { step_index: 7, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-19T14:00:00Z", input_tokens: 10, cache_read_tokens: 0, output_tokens: 10, content: "too late" },
+  { step_index: 7, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-19T14:00:00Z", input_tokens: 10, cache_read_tokens: 0, output_tokens: 10, reasoning_tokens: 0, content: "too late" },
 ].map((event) => JSON.stringify(event)).join("\n") + "\n";
 
 describe("antigravity sessions", () => {
@@ -81,6 +81,8 @@ describe("antigravity sessions", () => {
     expect(snap.turns[0]?.model).toBe("Gemini 3.8 Flash");
     expect(snap.turns[0]?.effort).toBe("high");
     expect(snap.turns[0]?.usage).toMatchObject({ input_tokens: 140, cached_input_tokens: 40, output_tokens: 20 });
+    expect(snap.turns[0]?.reasoning_recorded).toBe(false);
+    expect(snap.turns[2]?.reasoning_recorded).toBe(true);
     expect(snap.turns[0]?.tools[0]).toMatchObject({ name: "exec", input: "cat README.md", outputPreview: "Demo README" });
     // 08:54:28 user -> 08:54:30 planner is the request window. No first-token time exists.
     expect(snap.turns[0]?.requestPerformance).toMatchObject({

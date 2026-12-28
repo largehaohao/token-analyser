@@ -115,6 +115,8 @@ export type Turn = {
   fastMode: boolean;
   pricing?: TokenPricing | null;
   usageRecorded?: boolean;
+  /** False when the source did not record a numeric reasoning count. */
+  reasoning_recorded?: boolean;
   response?: string;
   requestPerformance?: RequestPerformance;
   prompt: string;

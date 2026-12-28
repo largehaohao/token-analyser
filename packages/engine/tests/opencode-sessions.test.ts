@@ -86,6 +86,7 @@ describe("OpenCode sessions", () => {
       }));
       const snapshot = ingestSessions(file, { cacheHome: dir }).find((item) => item.id === "opencode:ses_parent");
       expect(snapshot?.cost).toMatchObject({ raw: 125, usd: 0.25 });
+      expect(snapshot?.turns[0]?.reasoning_recorded).toBe(false);
       expect(snapshot?.turns[0]?.requestPerformance).toMatchObject({ ttftMs: null, durationMs: 8000 });
     } finally {
       db.close();
@@ -110,6 +111,8 @@ describe("OpenCode sessions", () => {
         input_tokens: 150, cached_input_tokens: 40, cache_write_input_tokens: 10,
         output_tokens: 25, reasoning_output_tokens: 5, total_tokens: 175,
       });
+      expect(parent?.turns[0].reasoning_recorded).toBe(true);
+      expect(child?.turns[0].reasoning_recorded).toBe(true);
       expect(parent?.turns[0].tools[0]).toMatchObject({ name: "exec", input: "cat README.md", outputPreview: "Demo README" });
       expect(parent?.cost.credits).toBeNull();
       expect(parent?.cost.raw).toBe(175);

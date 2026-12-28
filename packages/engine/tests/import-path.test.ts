@@ -43,6 +43,8 @@ describe("resolveImportTarget", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "import-missing-"));
     const missing = path.join(dir, "missing-rollout.jsonl");
     expect(resolveImportTarget(missing)).toEqual({ ok: true, path: missing });
+    const compressed = path.join(dir, "missing-rollout.jsonl.zst");
+    expect(resolveImportTarget(compressed)).toEqual({ ok: true, path: compressed });
     expect(resolveImportTarget(path.join(dir, "notes.txt"))).toEqual({
       ok: false,
       error: "invalid_path",

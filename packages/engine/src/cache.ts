@@ -17,8 +17,9 @@ import {
   writeCacheRow,
 } from "./store-db.ts";
 
-// v19 records finalized JSONL tail errors and corrected OpenCode usage/timing.
-export const CACHE_VERSION = 20;
+// v20 records native reasoning-token extraction and .zst session support.
+// v22 drops Claude api-request-blob snapshots so they do not become unmeasured turns.
+export const CACHE_VERSION = 22;
 
 export function cacheDir(home?: string): string {
   return legacyCacheDir(home ?? tokenAnalyserHome());

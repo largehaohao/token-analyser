@@ -30,6 +30,7 @@ describe("buildLedger", () => {
     expect(turns[1].cost.uncached_input).toBe(1200);
     expect(turns[1].tools[0].name).toBe("wait_agent");
     expect(turns[0].prompt).toContain("hello");
+    expect(turns.map((turn) => turn.reasoning_recorded)).toEqual([true, true]);
     expect(ledger_warning).toBe(false);
     const rawSum = turns[0].cost.raw + turns[1].cost.raw;
     expect(rawSum).toBe(1050 + 2020);
@@ -239,6 +240,7 @@ describe("buildLedger", () => {
     builder.consume([settings("default"), context, tokenCount(4)]);
     const result = builder.snapshot();
     expect(result.fastMode).toBe(false);
+    expect(result.turns.every((turn) => turn.reasoning_recorded === false)).toBe(true);
     expect(result.turns.map((turn) => turn.fastMode)).toEqual([false, true, true, false]);
     expect(result.turns.map((turn) => turn.cost.credits)).toEqual([50, 100, 100, 50]);
     expect(result.turns[1]!.pricing).toEqual({

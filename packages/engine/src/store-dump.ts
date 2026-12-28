@@ -26,7 +26,7 @@ import {
 
 /** Bump when the dump shape or rebuild assumptions change. */
 /** Bump when persisted snapshots must be rebuilt (parser / schema changes). */
-export const STORE_DUMP_VERSION = 5;
+export const STORE_DUMP_VERSION = 7;
 
 export type FileFingerprint = {
   inode: number;

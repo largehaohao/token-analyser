@@ -119,6 +119,7 @@ export type Turn = {
     cacheWrite?: number;
   } | null;
   usageRecorded?: boolean;
+  reasoning_recorded?: boolean;
   response?: string;
   requestPerformance?: RequestPerformance;
   prompt: string;

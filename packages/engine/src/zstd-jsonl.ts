@@ -67,7 +67,7 @@ export function decompressZstdFrames(raw: Buffer): { data: Buffer; truncated: bo
 }
 
 export function isZstdSessionFile(filePath: string): boolean {
-  return /\.(jsonl|ndjson)\.zstd$/i.test(filePath);
+  return /\.(jsonl|ndjson)\.zstd?$/i.test(filePath);
 }
 
 export function readZstdJsonlFile(

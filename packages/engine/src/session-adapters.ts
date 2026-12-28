@@ -69,20 +69,40 @@ export function detectSource(events: RolloutLine[], filePath = ""): SessionSourc
   return null;
 }
 
+type MeasuredUsage = {
+  usage: TokenUsage;
+  reasoningRecorded: boolean;
+};
+
 /** Input counts in Claude and pi exclude their separately reported cache counts. */
-function measuredUsage(value: unknown, source: SessionSource): TokenUsage | null {
+function measuredUsage(value: unknown, source: SessionSource): MeasuredUsage | null {
   const usage = record(value);
   const input = number(usage.input_tokens ?? usage.input ?? usage.inputTokens);
   const output = number(usage.output_tokens ?? usage.output ?? usage.outputTokens);
   if (input == null || output == null) return null;
   const cached = number(usage.cache_read_input_tokens ?? usage.cacheRead ?? usage.cacheReadTokens) ?? 0;
   const write = number(usage.cache_creation_input_tokens ?? usage.cacheWrite ?? usage.cacheWriteTokens) ?? 0;
+  const outputDetails = record(usage.output_tokens_details);
+  const reasoning = number(
+    usage.reasoning_output_tokens ??
+    usage.reasoningTokens ??
+    usage.reasoning_tokens ??
+    usage.reasoning ??
+    usage.thinking_tokens ??
+    usage.thinkingTokens ??
+    outputDetails.thinking_tokens,
+  );
+  const reasoningRecorded = reasoning != null &&
+    (typeof usage.reasoning_recorded !== "boolean" || usage.reasoning_recorded);
   const totalInput = source === "cursor" ? input : input + cached + write;
   if (cached > totalInput) return null;
   return {
-    input_tokens: totalInput, cached_input_tokens: cached, cache_write_input_tokens: write,
-    output_tokens: output, reasoning_output_tokens: number(usage.reasoningTokens) ?? 0,
-    total_tokens: totalInput + output,
+    usage: {
+      input_tokens: totalInput, cached_input_tokens: cached, cache_write_input_tokens: write,
+      output_tokens: output, reasoning_output_tokens: reasoning ?? 0,
+      total_tokens: totalInput + output,
+    },
+    reasoningRecorded,
   };
 }
 
@@ -132,7 +152,7 @@ function parseDshSession(events: RolloutLine[], filePath: string): NativeSession
   const header = events.find((event) => event.type === "session") ?? events[0];
   const sourceId = text(header?.id) ||
     path.basename(path.dirname(filePath)).replace(/^session-/, "") ||
-    path.basename(filePath).replace(/\.(jsonl|ndjson)(\.zstd)?$/i, "");
+    path.basename(filePath).replace(/\.(jsonl|ndjson)(\.zstd?)?$/i, "");
   const id = `dsh:${sourceId}`;
   const parentRaw = text(header?.parentSession);
   const title = text(record(events.find((event) => event.type === "session/title")?.data).title);
@@ -173,7 +193,8 @@ function parseDshSession(events: RolloutLine[], filePath: string): NativeSession
     if (event.type !== "assistant/message") continue;
     messageCount += 1;
     const message = record(data.message);
-    const usage = measuredUsage(data.usage, "dsh");
+    const measured = measuredUsage(data.usage, "dsh");
+    const usage = measured?.usage ?? null;
     const modelSource = record(message.source);
     const model = text(modelSource.model) || text(record(data.header).model) || null;
     const endedAt = iso(event.time) || lastEventAt || "";
@@ -209,6 +230,7 @@ function parseDshSession(events: RolloutLine[], filePath: string): NativeSession
       fastMode: false,
       pricing: native.pricing,
       usageRecorded: usage != null,
+      reasoning_recorded: measured?.reasoningRecorded ?? false,
       requestPerformance: requestPerformance(
         usage?.output_tokens ?? null,
         message,
@@ -279,7 +301,7 @@ export function parseNativeSession(events: RolloutLine[], filePath: string, sour
   const sourceId = source === "pi" ? text(header?.id)
     : source === "claude" ? text(events.find((event) => event.sessionId)?.sessionId)
     : text(events.find((event) => event.sessionId)?.sessionId);
-  const nativeId = sourceId || path.basename(filePath).replace(/\.(jsonl|ndjson|json)$/i, "");
+  const nativeId = sourceId || path.basename(filePath).replace(/\.(jsonl|ndjson|json)(\.zstd?)?$/i, "");
   const claudeParent = source === "claude" && agentId && path.basename(path.dirname(filePath)) === "subagents"
     ? path.basename(path.dirname(path.dirname(filePath))) : nativeId;
   const ownId = source === "claude" && agentId ? `${claudeParent}:agent:${text(agentId)}` : nativeId;
@@ -357,6 +379,7 @@ export function parseNativeSession(events: RolloutLine[], filePath: string, sour
   let selectedModel: string | null = null;
   const messageIds = new Set<string>();
   for (const [index, event] of events.entries()) {
+    if (source === "claude" && event.type === "api-request-blob") continue;
     if (source === "pi" && event.parentId !== undefined) {
       context = { ...(contexts.get(text(event.parentId)) ?? { prompt: "", startedAt: "", effort: null }) };
     }
@@ -391,7 +414,8 @@ export function parseNativeSession(events: RolloutLine[], filePath: string, sour
   const turns: Turn[] = [];
   for (const [callId, call] of calls) {
     const message = call.message;
-    const usage = measuredUsage(message.usage ?? call.event.usage, source);
+    const measured = measuredUsage(message.usage ?? call.event.usage, source);
+    const usage = measured?.usage ?? null;
     const costRecord = record(record(message.usage ?? call.event.usage).cost);
     const recordedUsd = number(costRecord.total ?? message.costUSD ?? call.event.costUSD);
     const model = text(message.model ?? call.event.model) || null;
@@ -411,6 +435,7 @@ export function parseNativeSession(events: RolloutLine[], filePath: string, sour
       endedAt: iso(call.event.timestamp) || iso(message.timestamp) || lastEventAt || "",
       model, effort: text(message.thinkingLevel) || call.effort, fastMode: fast,
       pricing: native.pricing, usageRecorded: usage != null,
+      reasoning_recorded: measured?.reasoningRecorded ?? false,
       requestPerformance: requestPerformance(usage?.output_tokens ?? null, message, message.usage, call.event,
         ...(piTiming ? [piEntryWindow(piTiming), piTiming] : [])),
       prompt: call.prompt, response: contentText(message.content ?? call.event.content),

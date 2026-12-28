@@ -162,8 +162,17 @@ export function SessionView({
   // 输入含已缓存部分，与总览「Token 构成」同口径；未记录用量的轮次是下界。
   const inputTokens = snapshot.cost.uncached_input + snapshot.cost.cached_input;
   const outputTokens = snapshot.cost.output;
+  const reasoningTokens = turns.reduce(
+    (total, turn) => total + (turn.usage.reasoning_output_tokens ?? 0),
+    0,
+  );
   const noRecordedUsage =
     Boolean(snapshot.cost.unmeasured) && snapshot.cost.raw === 0;
+  const reasoningMissingTurns = turns.filter((turn) => turn.reasoning_recorded === false).length;
+  const reasoningKnownTurns = turns.length - reasoningMissingTurns;
+  const reasoningUnknown = turns.length === 0 || reasoningKnownTurns === 0 ||
+    (noRecordedUsage && turns.every((turn) => turn.reasoning_recorded == null));
+  const reasoningPartial = reasoningMissingTurns > 0 && reasoningKnownTurns > 0;
   const usagePrefix = snapshot.cost.unmeasured ? "≥ " : "";
   const usageShare = (value: number) =>
     snapshot.cost.raw > 0
@@ -175,6 +184,9 @@ export function SessionView({
   const outputDisplay = noRecordedUsage
     ? "—"
     : `${usagePrefix}${formatCompactTokens(outputTokens)}`;
+  const reasoningDisplay = reasoningUnknown
+    ? "—"
+    : `${reasoningPartial ? "≥ " : usagePrefix}${formatCompactTokens(reasoningTokens)}`;
   const usageDetail =
     snapshot.cost.raw <= 0
       ? "无用量记录"
@@ -187,6 +199,11 @@ export function SessionView({
     : "";
   const inputTitle = `输入 ${formatExactTokens(inputTokens)} tokens · 未缓存 ${formatExactTokens(snapshot.cost.uncached_input)} + 已缓存 ${formatExactTokens(snapshot.cost.cached_input)}${unmeasuredSuffix}`;
   const outputTitle = `输出 ${formatExactTokens(outputTokens)} tokens · 模型生成与思考${unmeasuredSuffix}`;
+  const reasoningTitle = reasoningUnknown
+    ? `思考 未记录 · 已包含在输出中${unmeasuredSuffix}`
+    : reasoningPartial
+    ? `思考 ≥ ${formatExactTokens(reasoningTokens)} tokens · 部分轮次未记录，已包含在输出中${unmeasuredSuffix}`
+    : `思考 ${formatExactTokens(reasoningTokens)} tokens · 已包含在输出中${unmeasuredSuffix}`;
   const selectedAppearance = treeAppearance(
     selectedNode.label,
     selectedNode.kind,
@@ -239,7 +256,7 @@ export function SessionView({
       `会话：${snapshot.nickname ?? snapshot.id}`,
       `来源 / 模型：${sourceLabel(snapshot.source)} · ${snapshot.model ?? "未知模型"}`,
       `总用量：${formatCostTokens(snapshot.cost)} tokens${unit !== "tokens" ? ` (${formatCost(snapshot.cost, unit)} ${formatUnitSuffix(unit)})` : ""}`,
-      `输入 / 输出：${inputDisplay} / ${outputDisplay} · 缓存命中 ${hit == null ? "—" : formatPercent(100 * hit)}`,
+      `输入 / 输出：${inputDisplay} / ${outputDisplay} · 思考 ${reasoningDisplay} · 缓存命中 ${hit == null ? "—" : formatPercent(100 * hit)}`,
       `疑似可优化：${unitWaste}（${turns.length} 轮）`,
       `性能：TTFT ${formatPerformanceNumber(resolvedPerf.avgTtftMs == null ? null : resolvedPerf.avgTtftMs / 1000)} s · ${formatPerformanceNumber(resolvedPerf.outputTokensPerSecond)} tok/s`,
       ...(snapshot.cwd ? [`目录：${snapshot.cwd}`] : []),
@@ -370,6 +387,8 @@ export function SessionView({
               <span data-testid="input-headline" title={inputTitle}>输入 <b>{inputDisplay}</b></span>
               <span>·</span>
               <span data-testid="output-headline" title={outputTitle}>输出 <b>{outputDisplay}</b></span>
+              <span>·</span>
+              <span data-testid="reasoning-headline" title={reasoningTitle}>思考 <b>{reasoningDisplay}</b></span>
               <span className="visually-hidden"> · {usageDetail}</span>
             </span>
           </div>

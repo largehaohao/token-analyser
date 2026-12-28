@@ -197,6 +197,7 @@ describe("mistral vibe sessions", () => {
       reasoning_output_tokens: 20,
       total_tokens: 1120,
     });
+    expect(turn.reasoning_recorded).toBe(true);
     expect(snap.cost.raw).toBe(1120);
     expect(snap.cost.uncached_input).toBe(600);
     expect(snap.cost.cached_input).toBe(400);

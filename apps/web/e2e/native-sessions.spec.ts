@@ -63,6 +63,75 @@ test("Claude, pi and Cursor imports show source, response, pricing basis and mis
   await expect(page.locator(".sess-title .badge", { hasText: "Cursor" })).toBeVisible();
 });
 
+test("session summary shows reasoning tokens without adding them to output", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "会话明细" }).click();
+  await page.getByRole("button", { name: "全部", exact: true }).click();
+  const events = readFileSync(path.join(fixtureDir, "pi.jsonl"), "utf8")
+    .trim().split("\n").map((line) => JSON.parse(line));
+  events[0].id = "native-pi-reasoning";
+  events[3].message.usage.reasoning = 4;
+  await page.getByLabel("选择会话 JSONL 文件").setInputFiles({
+    name: "pi-reasoning.jsonl", mimeType: "application/x-ndjson",
+    buffer: Buffer.from(events.map((event) => JSON.stringify(event)).join("\n")),
+  });
+  await expect(page.locator("#import-feedback")).toContainText("已导入 pi-reasoning.jsonl");
+  await expect(page.getByTestId("reasoning-headline")).toContainText("4");
+  await expect(page.getByTestId("reasoning-headline")).toHaveAttribute(
+    "title", /^思考 4 tokens · 已包含在输出中/,
+  );
+  await expect(page.getByTestId("output-headline")).toContainText("10");
+  await expect(page.locator(".headline-main .headline-value").first()).toHaveText("360");
+});
+
+test("session summary distinguishes missing, partial, and zero reasoning", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "会话明细" }).click();
+  await page.getByRole("button", { name: "全部", exact: true }).click();
+  const dsh = readFileSync(path.join(fixtureDir, "dsh.jsonl"), "utf8")
+    .trim().split("\n").map((line) => JSON.parse(line));
+  dsh[0].id = "native-dsh-unknown-reasoning";
+  await page.getByLabel("选择会话 JSONL 文件").setInputFiles({
+    name: "dsh-unknown-reasoning.jsonl", mimeType: "application/x-ndjson",
+    buffer: Buffer.from(dsh.map((event) => JSON.stringify(event)).join("\n")),
+  });
+  await expect(page.locator("#import-feedback")).toContainText("已导入 dsh-unknown-reasoning.jsonl");
+  await expect(page.getByTestId("reasoning-headline")).toHaveText(/思考\s+—/);
+  await expect(page.getByTestId("output-headline")).toContainText("20");
+
+  const pi = readFileSync(path.join(fixtureDir, "pi.jsonl"), "utf8")
+    .trim().split("\n").map((line) => JSON.parse(line));
+  pi[0].id = "native-pi-zero-reasoning";
+  pi[3].message.usage.reasoning = 0;
+  await page.getByLabel("选择会话 JSONL 文件").setInputFiles({
+    name: "pi-zero-reasoning.jsonl", mimeType: "application/x-ndjson",
+    buffer: Buffer.from(pi.map((event) => JSON.stringify(event)).join("\n")),
+  });
+  await expect(page.locator("#import-feedback")).toContainText("已导入 pi-zero-reasoning.jsonl");
+  await expect(page.getByTestId("reasoning-headline")).toHaveText(/思考\s+0/);
+  await expect(page.getByTestId("reasoning-headline")).not.toContainText("—");
+
+  const mixed = readFileSync(path.join(fixtureDir, "pi.jsonl"), "utf8")
+    .trim().split("\n").map((line) => JSON.parse(line));
+  mixed[0].id = "native-pi-mixed-reasoning";
+  mixed[3].message.usage.reasoning = 4;
+  const missing = JSON.parse(JSON.stringify(mixed[3]));
+  missing.id = "a2-missing-reasoning";
+  missing.message.id = "a2-missing-reasoning";
+  missing.timestamp = "2026-10-08T00:00:04.000Z";
+  missing.message.usage = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3 };
+  mixed.push(missing);
+  await page.getByLabel("选择会话 JSONL 文件").setInputFiles({
+    name: "pi-mixed-reasoning.jsonl", mimeType: "application/x-ndjson",
+    buffer: Buffer.from(mixed.map((event) => JSON.stringify(event)).join("\n")),
+  });
+  await expect(page.locator("#import-feedback")).toContainText("已导入 pi-mixed-reasoning.jsonl");
+  await expect(page.getByTestId("reasoning-headline")).toHaveText(/思考\s+≥\s+4/);
+  await expect(page.getByTestId("reasoning-headline")).toHaveAttribute(
+    "title", /部分轮次未记录/,
+  );
+});
+
 test("a relay model ID prices as its canonical Qwen model", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "会话明细" }).click();

@@ -6,6 +6,7 @@ const ALLOWED_EXTENSIONS = new Set([
   ".jsonl",
   ".ndjson",
   ".zstd",
+  ".zst",
   ".vscdb",
   ".db",
   ".sqlite",

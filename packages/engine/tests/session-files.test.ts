@@ -31,7 +31,7 @@ describe("default source discovery", () => {
     expect(loadUserConfig().watch_paths).toEqual(roots);
   });
   it("only selects supported session files", () => {
-    for (const file of ["session.jsonl", "session.NDJSON", "session.v4.jsonl.zstd", "state.vscdb", "opencode.db", "CURRENT"]) {
+    for (const file of ["session.jsonl", "session.NDJSON", "session.v4.jsonl.zstd", "rollout.jsonl.zst", "rollout.ndjson.zst", "state.vscdb", "opencode.db", "CURRENT"]) {
       expect(isSessionFile(file)).toBe(true);
     }
     for (const file of ["memory.md", "state.vscdb-wal", "state.vscdb-shm", "settings.json", "session.lock"]) {

@@ -457,7 +457,12 @@ function emptyUsage(): TokenUsage {
   };
 }
 
-function vibeUsage(value: unknown): TokenUsage | null {
+type VibeUsage = {
+  usage: TokenUsage;
+  reasoningRecorded: boolean;
+};
+
+function vibeUsage(value: unknown): VibeUsage | null {
   const usage = record(value);
   const input = number(usage.input_tokens ?? usage.inputTokens);
   const output = number(usage.output_tokens ?? usage.outputTokens);
@@ -465,14 +470,17 @@ function vibeUsage(value: unknown): TokenUsage | null {
   const cached = number(usage.cached_input_tokens ?? usage.cachedInputTokens) ?? 0;
   if (cached > input) return null;
   const write = number(usage.cache_write_tokens ?? usage.cacheWriteTokens) ?? 0;
-  const reasoning = number(usage.reasoning_tokens ?? usage.reasoningTokens) ?? 0;
+  const reasoning = number(usage.reasoning_tokens ?? usage.reasoningTokens);
   return {
-    input_tokens: input,
-    cached_input_tokens: cached,
-    cache_write_input_tokens: write,
-    output_tokens: output,
-    reasoning_output_tokens: reasoning,
-    total_tokens: input + output,
+    usage: {
+      input_tokens: input,
+      cached_input_tokens: cached,
+      cache_write_input_tokens: write,
+      output_tokens: output,
+      reasoning_output_tokens: reasoning ?? 0,
+      total_tokens: input + output,
+    },
+    reasoningRecorded: reasoning != null,
   };
 }
 
@@ -648,7 +656,8 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
     messageCount += 1;
     const result = record(command.result);
     const parts = Array.isArray(result.parts) ? result.parts : [];
-    const usage = vibeUsage(result.usage);
+    const measured = vibeUsage(result.usage);
+    const usage = measured?.usage ?? null;
     let write = false;
     const tools: ToolCall[] = [];
     for (const part of parts) {
@@ -685,6 +694,7 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
         fastMode: false,
         pricing: native.pricing,
         usageRecorded: usage != null,
+        reasoning_recorded: measured?.reasoningRecorded ?? false,
         requestPerformance: magpieMatch
           ? requestPerformance(usage?.output_tokens ?? null, {
             duration_ms: magpieMatch.ms,
@@ -709,7 +719,7 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
   const turns = turnEntries.map((entry) => entry.turn);
 
   // Reconcile compacted journals against checkpoint committed_token_usage at snapshot_sequence.
-  const checkpointUsage = vibeUsage(header?.checkpoint_token_usage);
+  const checkpointUsage = vibeUsage(header?.checkpoint_token_usage)?.usage ?? null;
   const snapshotSequence = number(header?.snapshot_sequence);
   const summaryAt = startedAt || firstEventAt || lastEventAt || "";
   if (checkpointUsage != null && snapshotSequence != null) {
@@ -745,6 +755,7 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
         fastMode: false,
         pricing: native.pricing,
         usageRecorded: true,
+        reasoning_recorded: false,
         requestPerformance: requestPerformance(deltaOutput || null),
         prompt: previewText,
         response: "",
@@ -758,7 +769,8 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
       });
     }
   } else if (turns.length === 0) {
-    const summaryUsage = vibeUsage(header?.token_usage);
+    const summaryMeasurement = vibeUsage(header?.token_usage);
+    const summaryUsage = summaryMeasurement?.usage ?? null;
     if (summaryUsage != null && (summaryUsage.input_tokens > 0 || summaryUsage.output_tokens > 0)) {
       const native = nativeCost(summaryUsage, model);
       turns.push({
@@ -771,6 +783,7 @@ export function parseVibeSession(events: RolloutLine[], filePath: string): Nativ
         fastMode: false,
         pricing: native.pricing,
         usageRecorded: true,
+        reasoning_recorded: summaryMeasurement?.reasoningRecorded ?? false,
         requestPerformance: requestPerformance(summaryUsage.output_tokens || null),
         prompt: previewText,
         response: "",

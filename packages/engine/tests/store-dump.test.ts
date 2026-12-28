@@ -32,9 +32,11 @@ import {
   readRemoteSyncState,
   writeRemoteSyncState,
   writeStoredToggle,
+  writeCacheRow,
 } from "../src/store-db.ts";
 import { DEFAULT_WASTE_TOGGLES } from "../src/types.ts";
 import { pricingCacheContext } from "../src/ingest.ts";
+import { cacheKey } from "../src/cache.ts";
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
 
@@ -87,6 +89,51 @@ describe("SessionStore dump", () => {
       expect(after.turns.length).toBe(before.turns.length);
     } finally {
       chmodSync(rollout, 0o600);
+    }
+  });
+
+  it("rebuilds stale persisted usage when the parser revision changes", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "store-reasoning-revision-"));
+    const cacheDir = path.join(dir, "cache");
+    const source = path.join(dir, "rollout.jsonl");
+    writeFileSync(source, readFileSync(path.join(fixtures, "duplicate-token-count.jsonl")));
+    ageFile(source);
+    const first = new SessionStore({ cacheDir });
+    try {
+      first.refresh([source]);
+      const id = first.list()[0]!.id;
+      const current = first.get(id)!;
+      expect(current.turns[0]?.usage.reasoning_output_tokens).toBe(10);
+      first.dump();
+
+      const stale = {
+        ...current,
+        turns: current.turns.map((turn) => ({
+          ...turn,
+          usage: { ...turn.usage, reasoning_output_tokens: 0 },
+        })),
+      };
+      const prices = pricingCacheContext();
+      // Cache row 20 and dump revision 5 predate this normalization fix.
+      writeCacheRow(cacheKey(source, prices), stale, 20, dir);
+      writeStoreDump({
+        // Revision 5 predates native reasoning-token normalization.
+        version: 5,
+        pricingContext: prices,
+        sources: [stale],
+        toggles: { [id]: stale.toggles },
+        fingerprints: { [source]: fileFingerprint(source) },
+      }, dir);
+
+      const restarted = new SessionStore({ cacheDir });
+      restarted.loadDump();
+      restarted.refresh([source]);
+      expect(restarted.get(id)?.turns[0]?.usage).toMatchObject({
+        output_tokens: 50,
+        reasoning_output_tokens: 10,
+      });
+    } finally {
+      closeStoreDb(dir);
     }
   });
 

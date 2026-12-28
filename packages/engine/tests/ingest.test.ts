@@ -222,6 +222,8 @@ describe("compressed session files", () => {
   it("dispatches .ndjson.zstd to the zstd reader and keeps valid frames on an incomplete tail", () => {
     expect(isZstdSessionFile("/tmp/session.ndjson.zstd")).toBe(true);
     expect(isZstdSessionFile("/tmp/session.jsonl.zstd")).toBe(true);
+    expect(isZstdSessionFile("/tmp/session.ndjson.zst")).toBe(true);
+    expect(isZstdSessionFile("/tmp/session.jsonl.zst")).toBe(true);
     const lines = readFileSync(path.join(fixtures, "wait-poll.jsonl"), "utf8")
       .trim()
       .split("\n");
@@ -250,5 +252,16 @@ describe("compressed session files", () => {
     const livePartial = ingestFile(live, { cacheHome: dir });
     expect(livePartial.live).toBe(true);
     expect(livePartial.parse_errors).toEqual([]);
+
+    const reasoning = path.join(dir, "reasoning.jsonl.zst");
+    writeFileSync(reasoning, zstdCompressSync(readFileSync(path.join(fixtures, "duplicate-token-count.jsonl"))));
+    ageFile(reasoning);
+    const snapshot = ingestFile(reasoning, { cacheHome: dir });
+    expect(snapshot.source).toBe("codex");
+    expect(snapshot.turns[0]?.usage).toMatchObject({
+      output_tokens: 50,
+      reasoning_output_tokens: 10,
+    });
+    expect(snapshot.cost.output).toBe(70);
   });
 });

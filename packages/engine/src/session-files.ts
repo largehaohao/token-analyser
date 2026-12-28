@@ -37,7 +37,7 @@ function opencodeDatabasePath(home: string): string {
 
 export function isSessionFile(name: string): boolean {
   const base = path.basename(name);
-  return /\.(jsonl|ndjson)(\.zstd)?$/i.test(name) || base === "state.vscdb" || base === "opencode.db" || base === "CURRENT";
+  return /\.(jsonl|ndjson)(\.zstd?)?$/i.test(name) || base === "state.vscdb" || base === "opencode.db" || base === "CURRENT";
 }
 
 export function isDiscoveredSessionFile(filePath: string): boolean {

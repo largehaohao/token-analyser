@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { sha256, preview } from "./hash.ts";
 import { nativeCost } from "./native-pricing.ts";
 import { requestPerformance } from "./performance.ts";
-import type { ContextMeasurement, RolloutLine, ToolCall } from "./types.ts";
+import type { ContextMeasurement, RolloutLine, TokenUsage, ToolCall } from "./types.ts";
 import type { NativeSession } from "./session-adapters.ts";
 
 function record(value: unknown): Record<string, unknown> {
@@ -133,22 +133,30 @@ function toolOutput(raw: string): string {
   return lines.slice(index).join("\n");
 }
 
-function antigravityUsage(event: RolloutLine) {
+type MeasuredUsage = {
+  usage: TokenUsage;
+  reasoningRecorded: boolean;
+};
+
+function antigravityUsage(event: RolloutLine): MeasuredUsage | null {
   const input = number(event.input_tokens);
   const output = number(event.output_tokens);
   if (input == null || output == null) return null;
   const cached = number(event.cache_read_tokens) ?? 0;
   const write = number(event.cache_write_tokens ?? event.cache_creation_input_tokens) ?? 0;
-  const reasoning = number(event.reasoning_tokens ?? event.thinking_tokens) ?? 0;
+  const reasoning = number(event.reasoning_tokens ?? event.thinking_tokens);
   const totalInput = input + cached + write;
   if (cached > totalInput) return null;
   return {
-    input_tokens: totalInput,
-    cached_input_tokens: cached,
-    cache_write_input_tokens: write,
-    output_tokens: output,
-    reasoning_output_tokens: reasoning,
-    total_tokens: totalInput + output,
+    usage: {
+      input_tokens: totalInput,
+      cached_input_tokens: cached,
+      cache_write_input_tokens: write,
+      output_tokens: output,
+      reasoning_output_tokens: reasoning ?? 0,
+      total_tokens: totalInput + output,
+    },
+    reasoningRecorded: reasoning != null,
   };
 }
 
@@ -257,7 +265,7 @@ export function parseAntigravitySession(events: RolloutLine[], filePath: string)
   let model: string | null = null;
   let effort: string | null = null;
   let messageCount = 0;
-  let lastMeasured: ReturnType<typeof antigravityUsage> = null;
+  let lastMeasured: TokenUsage | null = null;
   const turns: NativeSession["turns"] = [];
   let pending: { index: number; next: number } | null = null;
   // Previous user or tool step. Antigravity does not record a first-token
@@ -306,8 +314,9 @@ export function parseAntigravitySession(events: RolloutLine[], filePath: string)
           outputBytes: 0, outputPreview: "",
         };
       });
-      const usage = antigravityUsage(event);
-      if (usage) lastMeasured = usage;
+      const measured = antigravityUsage(event);
+      const usage = measured?.usage ?? null;
+      if (measured) lastMeasured = measured.usage;
       const response = text(event.content) || text(event.thinking);
       if (usage == null && !response && tools.length === 0) {
         pending = null;
@@ -330,6 +339,7 @@ export function parseAntigravitySession(events: RolloutLine[], filePath: string)
         fastMode: false,
         pricing: native.pricing,
         usageRecorded: usage != null,
+        reasoning_recorded: measured?.reasoningRecorded ?? false,
         requestPerformance: requestPerformance(usage?.output_tokens ?? null, durationMs != null ? { duration_ms: durationMs } : {}, event),
         prompt,
         response,

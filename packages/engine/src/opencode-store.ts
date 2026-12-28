@@ -11,19 +11,21 @@ type StepUsage = {
   input: number;
   output: number;
   reasoning: number;
+  reasoningRecorded: boolean;
   cacheRead: number;
   cacheWrite: number;
 };
 
 function stepUsage(finishes: Record<string, unknown>[]): StepUsage | null {
   if (finishes.length === 0) return null;
-  const usage: StepUsage = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 };
+  const usage: StepUsage = { input: 0, output: 0, reasoning: 0, reasoningRecorded: true, cacheRead: 0, cacheWrite: 0 };
   for (const step of finishes) {
     const measured = tokensFromMessage(step);
     if (!measured) return null;
     usage.input += measured.input;
     usage.output += measured.output;
     usage.reasoning += measured.reasoning;
+    usage.reasoningRecorded = usage.reasoningRecorded && measured.reasoningRecorded;
     usage.cacheRead += measured.cacheRead;
     usage.cacheWrite += measured.cacheWrite;
   }
@@ -124,8 +126,9 @@ function tokensFromMessage(data: Record<string, unknown>): StepUsage | null {
   const output = number(tokens.output);
   if (input == null || output == null) return null;
   const cache = record(tokens.cache);
+  const reasoning = number(tokens.reasoning);
   return {
-    input, output, reasoning: number(tokens.reasoning) ?? 0,
+    input, output, reasoning: reasoning ?? 0, reasoningRecorded: reasoning != null,
     cacheRead: number(cache.read) ?? 0, cacheWrite: number(cache.write) ?? 0,
   };
 }
@@ -220,6 +223,7 @@ function buildSessionEvents(
           cacheRead: produced.cacheRead,
           cacheWrite: produced.cacheWrite,
           reasoningTokens: produced.reasoning,
+          reasoning_recorded: produced.reasoningRecorded,
         } : undefined,
         ...(recordedCost != null ? { costUSD: recordedCost } : {}),
       },

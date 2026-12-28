@@ -34,6 +34,27 @@ describe("native session adapters", () => {
     expect(snap.performance?.avgTtftMs).toBeNull();
   });
 
+  it("keeps Claude nested thinking tokens inside output usage", () => {
+    const dir = home();
+    const events = fixture("claude").trim().split("\n").map((line) => JSON.parse(line));
+    events[2].message.usage.output_tokens_details = { thinking_tokens: 4 };
+    events.push({
+      type: "api-request-blob",
+      sessionId: "native-claude",
+      hash: "blob-hash",
+      message: { role: "assistant", content: [{ type: "thinking", thinking: "" }] },
+    });
+    const snap = ingestFile(write(dir, "claude-thinking.jsonl", events.map((event) => JSON.stringify(event)).join("\n")), { cacheHome: dir });
+    expect(snap.turns).toHaveLength(1);
+    expect(snap.turns[0].usage).toMatchObject({
+      output_tokens: 10,
+      reasoning_output_tokens: 4,
+      total_tokens: 360,
+    });
+    expect(snap.turns[0].reasoning_recorded).toBe(true);
+    expect(snap.cost).toMatchObject({ raw: 360, output: 10 });
+  });
+
   it("links Claude subagents by parent directory and isolates native IDs from Codex IDs", () => {
     const dir = home();
     const subdir = path.join(dir, "native-claude", "subagents"); mkdirSync(subdir, { recursive: true });
@@ -62,6 +83,7 @@ describe("native session adapters", () => {
     expect(snap.turns[0].usage).toMatchObject({
       input_tokens: 150, cached_input_tokens: 50, output_tokens: 20,
     });
+    expect(snap.turns[0].reasoning_recorded).toBe(false);
     expect(snap.turns[0].tools[0].outputPreview).toBe("Demo README");
     // TTFT/duration from step/start → stream; tok/s is decode = output/(duration−TTFT).
     expect(snap.turns[0].requestPerformance).toMatchObject({
@@ -91,6 +113,31 @@ describe("native session adapters", () => {
     expect(snap.performance).toMatchObject({
       basis: "request", avgTtftMs: null, ttftSampleCount: 0, outputTokensPerSecond: 5, totalDurationMs: 4000,
     });
+  });
+
+  it("keeps pi reasoning tokens as a subset of output usage", () => {
+    const dir = home();
+    const events = fixture("pi").trim().split("\n").map((line) => JSON.parse(line));
+    events[3].message.usage.reasoning = 4;
+    const snap = ingestFile(write(dir, "pi-reasoning.jsonl", events.map((event) => JSON.stringify(event)).join("\n")), { cacheHome: dir });
+    expect(snap.turns[0].usage).toMatchObject({
+      output_tokens: 10,
+      reasoning_output_tokens: 4,
+    });
+    expect(snap.turns[0].reasoning_recorded).toBe(true);
+    expect(snap.cost).toMatchObject({ raw: 360, output: 10 });
+  });
+
+  it("distinguishes missing reasoning from an explicit zero", () => {
+    const dir = home();
+    const events = fixture("pi").trim().split("\n").map((line) => JSON.parse(line));
+    const missing = ingestFile(write(dir, "pi-missing-reasoning.jsonl", events.map((event) => JSON.stringify(event)).join("\n")), { cacheHome: dir });
+    expect(missing.turns[0].reasoning_recorded).toBe(false);
+
+    events[3].message.usage.reasoning = 0;
+    const zero = ingestFile(write(dir, "pi-zero-reasoning.jsonl", events.map((event) => JSON.stringify(event)).join("\n")), { cacheHome: dir });
+    expect(zero.turns[0].reasoning_recorded).toBe(true);
+    expect(zero.turns[0].usage.reasoning_output_tokens).toBe(0);
   });
 
   it("times pi requests from the request-timing extension and reports the decode rate", () => {
@@ -273,6 +320,7 @@ describe("Cursor database and multi-source integration", () => {
         categories: [{ id: "conversation", label: "Conversation", tokens: 6_057 }],
       });
       expect(child.cost.raw).toBe(120);
+      expect(child.turns[0].reasoning_recorded).toBe(false);
       const parent = snapshots.find((snap) => snap.id === "cursor:parent")!;
       expect(parent.contextMeasurement).toBeNull();
       const store = new SessionStore({ cacheDir: path.join(dir, "cache") }); store.refresh([file]);
